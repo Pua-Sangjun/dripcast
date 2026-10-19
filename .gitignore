@@ -1,0 +1,9 @@
+.DS_Store
+
+# Supabase CLI 로컬 상태 (link 정보 등)
+supabase/.temp/
+supabase/.branches/
+
+# 환경 변수
+.env
+.env*.local
