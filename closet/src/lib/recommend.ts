@@ -13,6 +13,7 @@ export type RecItem = {
   display: "product" | "original";
   original_path: string;
   product_path: string | null;
+  cutout_path: string | null;
   imageUrl: string | null;
 };
 
@@ -80,7 +81,8 @@ export async function loadTodayRec(): Promise<{ rec: Recommendation; worn: boole
   const c = JSON.parse(raw) as Cached;
   if (c.date !== today() || !c.rec.items[0]?.original_path) return null;
 
-  const paths = c.rec.items.map((i) => (i.display === "product" && i.product_path ? i.product_path : i.original_path));
+  const paths = c.rec.items.map((i) =>
+    i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path);
   const { data } = await supabase.storage.from("garments").createSignedUrls(paths, 60 * 60);
   const items = c.rec.items.map((i, n) => ({ ...i, imageUrl: data?.[n]?.signedUrl ?? i.imageUrl }));
   return { rec: { ...c.rec, items }, worn: c.worn };

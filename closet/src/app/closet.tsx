@@ -1,20 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import { deleteItem, fetchCloset, remainingToday, switchDisplay, type ClosetItem } from "../lib/closet";
+import { backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, switchDisplay, type ClosetItem } from "../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
 import { messageOf } from "../lib/errors";
-import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
+import { BottomCTA, Button, Chip, ScreenTitle, Skeleton } from "../ui/components";
+import { Wardrobe } from "../ui/Wardrobe";
 import { color, font, radius, space } from "../ui/theme";
 
-const SECTIONS: { key: ClosetItem["category"]; label: string }[] = [
-  { key: "outer", label: "아우터" },
-  { key: "top", label: "상의" },
-  { key: "bottom", label: "하의" },
-  { key: "shoes", label: "신발" },
-  { key: "accessory", label: "액세서리" },
-];
 const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해요", "아주 두꺼워요"];
 const FORMALITY = ["", "아주 캐주얼", "캐주얼", "세미 캐주얼", "단정해요", "포멀해요"];
 const MAX_PICK = 10;
@@ -26,7 +21,14 @@ export default function ClosetScreen() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const reload = useCallback(
-    () => fetchCloset().then(setItems).catch((e) => setNotice(messageOf(e))),
+    () =>
+      fetchCloset()
+        .then((list) => {
+          setItems(list);
+          // 배경 지운 컷이 없는 옷은 기기에서 하나씩 채워 넣기
+          backfillCutouts(list, (next) => setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev));
+        })
+        .catch((e) => setNotice(messageOf(e))),
     [],
   );
 
@@ -77,39 +79,15 @@ export default function ClosetScreen() {
     <View style={s.screen}>
       <ScreenTitle title="옷장" subtitle={items ? `${items.length}벌` : " "} />
 
-      {empty ? (
-        <Notice title="옷장이 비어 있어요" description={"바닥에 펼치거나 옷걸이에 걸어서 찍으면\n가장 잘 알아봐요. 여러 장도 한 번에 고를 수 있어요"} />
-      ) : (
-        <ScrollView contentContainerStyle={s.content}>
-          {pending.length > 0 && <Uploads jobs={pending} />}
-
-          {items === null ? (
-            <GridSkeleton />
-          ) : (
-            SECTIONS.map(({ key, label }) => {
-              const list = items.filter((i) => i.category === key);
-              if (!list.length) return null;
-              return (
-                <View key={key} style={s.section}>
-                  <Text style={font.label}>{label} <Text style={font.caption}>{list.length}</Text></Text>
-                  <View style={s.grid}>
-                    {list.map((i) => (
-                      <Pressable key={i.id} style={s.cell} onPress={() => setSelected(i)}>
-                        <View style={s.thumb}>
-                          {i.imageUrl && <Image source={{ uri: i.imageUrl }} style={s.img} resizeMode="contain" />}
-                        </View>
-                        <Text style={[font.caption, { color: color.grey800 }]} numberOfLines={1}>
-                          {i.tags.name_ko ?? i.color}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              );
-            })
-          )}
-        </ScrollView>
-      )}
+      <ScrollView contentContainerStyle={s.content}>
+        {empty && (
+          <Text style={[font.body, { color: color.grey600 }]}>
+            {"아래 버튼으로 옷을 추가해보세요.\n바닥에 펼치거나 옷걸이에 걸어 찍으면 가장 잘 알아봐요"}
+          </Text>
+        )}
+        {pending.length > 0 && <Uploads jobs={pending} />}
+        <Wardrobe items={items} onPress={setSelected} />
+      </ScrollView>
 
       {!!notice && <Text style={s.notice}>{notice}</Text>}
       <BottomCTA>
@@ -140,7 +118,7 @@ function Uploads({ jobs }: { jobs: UploadJob[] }) {
         j.status === "failed" ? (
           <View key={j.key} style={s.cell}>
             <View style={[s.thumb, s.failedThumb]}>
-              <Image source={{ uri: j.uri }} style={[s.img, { opacity: 0.35 }]} resizeMode="cover" />
+              <RNImage source={{ uri: j.uri }} style={[s.img, { opacity: 0.35 }]} resizeMode="cover" />
             </View>
             <View style={s.failedActions}>
               <Pressable onPress={() => retry(j.key)} hitSlop={8}>
@@ -171,7 +149,21 @@ function ItemSheet(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [full, setFull] = useState<{ key: string; uri: string; cacheKey: string } | null>(null);
   const item = p.item;
+
+  // 썸네일을 먼저 보여주고, 원본 크기 이미지가 오면 교체
+  const fullKey = item ? `${item.id}:${item.display}` : null;
+  useEffect(() => {
+    if (!item) return;
+    let alive = true;
+    const key = fullKey!;
+    fullImage(item).then((f) => alive && f && setFull({ key, ...f }));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullKey]);
 
   const change = async (display: "product" | "original") => {
     if (!item || item.display === display) return;
@@ -214,7 +206,15 @@ function ItemSheet(p: {
         <View style={s.sheet}>
           <View style={s.sheetBody}>
             <View style={s.sheetImg}>
-              {item.imageUrl && <Image source={{ uri: item.imageUrl }} style={s.img} resizeMode="contain" />}
+              {item.imageUrl && (
+                <Image
+                  source={full?.key === fullKey ? full : { uri: item.imageUrl, cacheKey: item.imageKey }}
+                  placeholder={{ uri: item.imageUrl, cacheKey: item.imageKey }}
+                  cachePolicy="memory-disk"
+                  contentFit="contain"
+                  style={s.img}
+                />
+              )}
             </View>
             <Text style={font.heading}>{item.tags.name_ko ?? item.color}</Text>
             <View style={s.chips}>
@@ -223,7 +223,7 @@ function ItemSheet(p: {
               <Chip label={FORMALITY[item.formality] ?? `포멀 ${item.formality}`} />
             </View>
 
-            {item.product_path && (
+            {hasCleanPhoto(item) && (
               <View style={s.segment}>
                 {(["product", "original"] as const).map((d) => (
                   <Pressable key={d} style={[s.segmentItem, item.display === d && s.segmentOn]} onPress={() => change(d)} disabled={busy}>
@@ -247,22 +247,9 @@ function ItemSheet(p: {
   );
 }
 
-function GridSkeleton() {
-  return (
-    <View style={s.grid}>
-      {[0, 1, 2, 3, 4, 5].map((n) => (
-        <View key={n} style={s.cell}>
-          <Skeleton style={{ width: "100%", aspectRatio: 1 }} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xxl },
-  section: { gap: space.md },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   cell: { width: "31.8%", gap: space.xs },
   thumb: { width: "100%", aspectRatio: 1, borderRadius: radius.sm, backgroundColor: color.surface, overflow: "hidden" },

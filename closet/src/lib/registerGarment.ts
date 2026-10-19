@@ -3,6 +3,7 @@ import * as Crypto from "expo-crypto";
 import { decode } from "base64-arraybuffer";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
+import { removeBackground } from "../../modules/background-remover/src";
 
 export type RegisterResult = {
   item: {
@@ -19,37 +20,78 @@ export type RegisterResult = {
   productUrl: string | null;
 };
 
-/** 사진 URI → 리사이즈 → 업로드 → Edge Function(태깅+상품컷) */
+// 옷장 목록용 썸네일 (옷장 칸 92pt × 3배 ≒ 280px)
+const THUMB_WIDTH = 320;
+
+/** 썸네일 경로 규칙: 확장자 앞에 .thumb — originals/u/x.jpg → originals/u/x.thumb.jpg */
+export const thumbOf = (path: string) => path.replace(/(\.[a-z]+)$/, ".thumb$1");
+
+const { SaveFormat } = ImageManipulator;
+
+async function upload(path: string, uri: string, format: ImageManipulator.SaveFormat, width?: number) {
+  const img = await ImageManipulator.manipulateAsync(uri, width ? [{ resize: { width } }] : [], {
+    compress: 0.85,
+    format,
+    base64: true,
+  });
+  const contentType = format === SaveFormat.PNG ? "image/png" : "image/jpeg";
+  const { error } = await supabase.storage
+    .from("garments")
+    .upload(path, decode(img.base64!), { contentType, upsert: true });
+  return !error;
+}
+
+/** 원본 썸네일 업로드 */
+export function uploadOriginalThumb(originalPath: string, localUri: string) {
+  return upload(thumbOf(originalPath), localUri, SaveFormat.JPEG, THUMB_WIDTH);
+}
+
+/** 배경 지운 컷의 썸네일만 업로드 (컷은 이미 있을 때) */
+export function uploadCutoutThumb(cutoutPath: string, localUri: string) {
+  return upload(thumbOf(cutoutPath), localUri, SaveFormat.PNG, THUMB_WIDTH);
+}
+
+/**
+ * 기기에서 배경을 지운 PNG(+썸네일)를 올리고 경로 반환
+ * 지원하지 않는 기기거나 실패하면 null — 원본으로 진행
+ */
+export async function uploadCutout(userId: string, itemId: string, sourceUri: string): Promise<string | null> {
+  const cutUri = await removeBackground(sourceUri);
+  if (!cutUri) return null;
+  const path = `originals/${userId}/${itemId}.cutout.png`;
+  const [full] = await Promise.all([upload(path, cutUri, SaveFormat.PNG), uploadCutoutThumb(path, cutUri)]);
+  return full ? path : null;
+}
+
+/** 사진 URI → 리사이즈 → (원본 + 배경 지운 컷 + 썸네일) 업로드 → Edge Function(태깅+상품컷) */
 export async function registerGarment(photoUri: string): Promise<RegisterResult> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
 
   // 1) 1024px로 줄여서 업로드 비용·생성 시간 절약
-  const resized = await ImageManipulator.manipulateAsync(
-    photoUri,
-    [{ resize: { width: 1024 } }],
-    { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true },
-  );
+  const resized = await ImageManipulator.manipulateAsync(photoUri, [{ resize: { width: 1024 } }], {
+    compress: 0.85,
+    format: SaveFormat.JPEG,
+  });
 
-  // 2) 원본 업로드
+  // 2) 원본·원본 썸네일 업로드와 배경 제거(기기 안, 1초 내외)를 동시에
   const itemId = Crypto.randomUUID();
   const originalPath = `originals/${user.id}/${itemId}.jpg`;
-  const { error: upErr } = await supabase.storage
-    .from("garments")
-    .upload(originalPath, decode(resized.base64!), { contentType: "image/jpeg" });
-  if (upErr) throw new AppError("network", "사진을 올리지 못했어요. 인터넷 연결을 확인해주세요");
+  const [originalOk, thumbOk, cutoutPath] = await Promise.all([
+    upload(originalPath, resized.uri, SaveFormat.JPEG),
+    uploadOriginalThumb(originalPath, resized.uri),
+    uploadCutout(user.id, itemId, resized.uri),
+  ]);
+  if (!originalOk) throw new AppError("network", "사진을 올리지 못했어요. 인터넷 연결을 확인해주세요");
 
   // 3) 태깅 + 상품컷 생성
   const { data, error } = await supabase.functions.invoke<RegisterResult>("register-garment", {
-    body: { itemId, originalPath },
+    body: { itemId, originalPath, cutoutPath },
   });
   if (error) throw await toAppError(error);
   if (!data) throw new AppError("unknown", "옷을 등록하지 못했어요. 다시 시도해주세요");
-  return data;
-}
 
-/** 사용자가 원본/상품컷 중 고른 걸 저장 */
-export async function setDisplay(itemId: string, display: "product" | "original") {
-  const { error } = await supabase.from("items").update({ display }).eq("id", itemId);
-  if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
+  // 4) 썸네일 준비 완료 표시 (실패해도 옷장에서는 원본 크기로 보임)
+  if (thumbOk) await supabase.from("items").update({ has_thumbs: true }).eq("id", itemId);
+  return data;
 }

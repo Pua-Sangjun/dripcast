@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
+import { shownPath } from "../lib/closet";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
 
@@ -151,7 +153,15 @@ function Outfit({ rec }: { rec: Recommendation }) {
       {items.map((i) => (
         <View key={i.id} style={s.cell}>
           <View style={s.imgBox}>
-            {i.imageUrl && <Image source={{ uri: i.imageUrl }} style={s.img} resizeMode="contain" />}
+            {i.imageUrl && (
+              <Image
+                source={{ uri: i.imageUrl, cacheKey: shownPath(i) }}
+                cachePolicy="memory-disk"
+                contentFit="contain"
+                transition={150}
+                style={s.img}
+              />
+            )}
           </View>
           <Text style={font.caption}>{LABEL[i.category] ?? i.category}</Text>
           <Text style={font.label} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>

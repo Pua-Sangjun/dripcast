@@ -27,6 +27,7 @@ type Item = {
   display: "product" | "original";
   original_path: string;
   product_path: string | null;
+  cutout_path: string | null;
   tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string };
 };
 
@@ -86,9 +87,23 @@ function candidatesFor(
   ];
   for (const t of tries) {
     const c = pool.filter(t);
-    if (c.length) return c;
+    if (c.length) return capCandidates(c, recentlyWorn);
   }
   return [];
+}
+
+// 옷이 많아져도 Gemini에 보내는 양(토큰·비용·응답 시간)이 일정하도록 카테고리별 상한
+const MAX_CANDIDATES = Number(Deno.env.get("MAX_CANDIDATES")) || 15;
+
+/** 오래 안 입은 옷 우선(안 입어본 옷이 맨 앞), 같은 조건끼리는 섞어서 매번 같은 옷만 나오지 않게 */
+function capCandidates(c: Item[], recentlyWorn: Map<string, number>) {
+  if (c.length <= MAX_CANDIDATES) return c;
+  const daysAgo = (i: Item) => recentlyWorn.get(i.id) ?? Infinity;
+  return c
+    .map((i) => ({ i, r: Math.random() }))
+    .sort((a, b) => daysAgo(b.i) - daysAgo(a.i) || a.r - b.r)
+    .slice(0, MAX_CANDIDATES)
+    .map(({ i }) => i);
 }
 
 // ---------- LLM: 후보 중 조합 선택 ----------
@@ -246,7 +261,8 @@ Deno.serve(async (req) => {
 
     // 이미지 서명 URL
     const withUrls = await Promise.all(chosen.map(async (i) => {
-      const path = i.display === "product" && i.product_path ? i.product_path : i.original_path;
+      // "정리된 사진" = 배경 지운 컷 우선, 없으면 AI 상품컷
+      const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
       const { data } = await admin.storage.from("garments").createSignedUrl(path, 60 * 60);
       return { ...i, imageUrl: data?.signedUrl ?? null };
     }));

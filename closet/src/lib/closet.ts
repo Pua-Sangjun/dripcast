@@ -1,5 +1,7 @@
+import { File, Paths } from "expo-file-system";
 import { supabase } from "./supabase";
 import { AppError } from "./errors";
+import { thumbOf, uploadCutout, uploadCutoutThumb, uploadOriginalThumb } from "./registerGarment";
 
 export type ClosetItem = {
   id: string;
@@ -10,30 +12,55 @@ export type ClosetItem = {
   display: "product" | "original";
   original_path: string;
   product_path: string | null;
+  cutout_path: string | null;
+  has_thumbs: boolean;
   tags: { name_ko?: string };
+  /** 목록용(썸네일) 이미지 — 서명 URL은 매번 바뀌므로 캐시는 imageKey(저장 경로)로 */
   imageUrl: string | null;
+  imageKey: string;
 };
 
 // 서버(register-garment) 일일 한도 기본값과 맞춤
-export const DAILY_REGISTER_LIMIT = 20;
+export const DAILY_REGISTER_LIMIT = 50;
 
-const shownPath = (i: Pick<ClosetItem, "display" | "original_path" | "product_path">) =>
-  i.display === "product" && i.product_path ? i.product_path : i.original_path;
+type PathFields = Pick<ClosetItem, "display" | "original_path" | "product_path" | "cutout_path" | "has_thumbs">;
 
-/** 내 옷 전체 (최신순) + 화면에 보여줄 이미지 서명 URL */
+/** "정리된 사진" = 배경 지운 컷 우선, 없으면 AI 상품컷 (서버 recommend-outfit과 같은 규칙) */
+export const shownPath = (i: Pick<ClosetItem, "display" | "original_path" | "product_path" | "cutout_path">) =>
+  i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
+
+/** 목록용: 썸네일이 있으면 썸네일 (AI 상품컷은 썸네일이 없어서 원본 크기) */
+const listPath = (i: PathFields) => {
+  const p = shownPath(i);
+  return i.has_thumbs && p !== i.product_path ? thumbOf(p) : p;
+};
+
+export const hasCleanPhoto = (i: PathFields) => !!(i.cutout_path || i.product_path);
+
+const COLUMNS = "id, category, color, warmth, formality, display, original_path, product_path, cutout_path, has_thumbs, tags";
+
+async function sign(paths: string[]) {
+  const { data } = await supabase.storage.from("garments").createSignedUrls(paths, 60 * 60);
+  return paths.map((_, n) => data?.[n]?.signedUrl ?? null);
+}
+
+/** 내 옷 전체 (최신순) + 목록용 이미지 */
 export async function fetchCloset(): Promise<ClosetItem[]> {
-  const { data, error } = await supabase
-    .from("items")
-    .select("id, category, color, warmth, formality, display, original_path, product_path, tags")
-    .order("created_at", { ascending: false });
+  const { data, error } = await supabase.from("items").select(COLUMNS).order("created_at", { ascending: false });
   if (error) throw new AppError("network", "옷장을 불러오지 못했어요");
-  const items = (data ?? []) as Omit<ClosetItem, "imageUrl">[];
-  if (!items.length) return [];
+  const rows = (data ?? []) as Omit<ClosetItem, "imageUrl" | "imageKey">[];
+  if (!rows.length) return [];
 
-  const { data: signed } = await supabase.storage
-    .from("garments")
-    .createSignedUrls(items.map(shownPath), 60 * 60);
-  return items.map((i, n) => ({ ...i, imageUrl: signed?.[n]?.signedUrl ?? null }));
+  const keys = rows.map(listPath);
+  const urls = await sign(keys);
+  return rows.map((r, n) => ({ ...r, imageUrl: urls[n], imageKey: keys[n] }));
+}
+
+/** 상세 화면용 원본 크기 이미지 */
+export async function fullImage(item: ClosetItem) {
+  const key = shownPath(item);
+  const [uri] = await sign([key]);
+  return uri ? { uri, cacheKey: key } : null;
 }
 
 /** 오늘(기기 시간 0시 이후) 더 등록할 수 있는 수 */
@@ -47,19 +74,83 @@ export async function remainingToday(): Promise<number> {
   return Math.max(0, DAILY_REGISTER_LIMIT - (count ?? 0));
 }
 
-/** 옷 삭제 (사진 파일도 같이) */
+/** 옷 삭제 (사진·썸네일 파일도 같이) */
 export async function deleteItem(item: ClosetItem) {
   const { error } = await supabase.from("items").delete().eq("id", item.id);
   if (error) throw new AppError("unknown", "삭제하지 못했어요. 다시 시도해주세요");
-  const paths = [item.original_path, item.product_path].filter(Boolean) as string[];
-  await supabase.storage.from("garments").remove(paths); // 실패해도 옷장에서는 이미 빠짐
+  const files = [item.original_path, item.product_path, item.cutout_path].filter(Boolean) as string[];
+  const thumbs = item.has_thumbs
+    ? ([item.original_path, item.cutout_path].filter(Boolean) as string[]).map(thumbOf)
+    : [];
+  await supabase.storage.from("garments").remove([...files, ...thumbs]); // 실패해도 옷장에서는 이미 빠짐
 }
 
-/** 원본 ↔ 정리된 사진 전환 후 새 이미지 URL */
+/** 원본 ↔ 정리된 사진 전환 */
 export async function switchDisplay(item: ClosetItem, display: "product" | "original"): Promise<ClosetItem> {
   const { error } = await supabase.from("items").update({ display }).eq("id", item.id);
   if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
-  const next = { ...item, display };
-  const { data } = await supabase.storage.from("garments").createSignedUrl(shownPath(next), 60 * 60);
-  return { ...next, imageUrl: data?.signedUrl ?? item.imageUrl };
+  return withListImage({ ...item, display });
+}
+
+async function withListImage(item: ClosetItem): Promise<ClosetItem> {
+  const key = listPath(item);
+  const [url] = await sign([key]);
+  return { ...item, imageKey: key, imageUrl: url ?? item.imageUrl };
+}
+
+async function download(path: string, name: string) {
+  const [url] = await sign([path]);
+  if (!url) return null;
+  return File.downloadFileAsync(url, new File(Paths.cache, name), { idempotent: true });
+}
+
+/**
+ * 배경 지운 컷이나 썸네일이 없는 옷을 기기에서 하나씩 채움 (예전에 등록했거나 처리에 실패한 옷)
+ * 바뀐 옷을 하나씩 콜백으로 알려줌. 여러 번 불려도 한 번에 하나만 실행
+ */
+let backfilling = false;
+export async function backfillCutouts(items: ClosetItem[], onUpdated: (item: ClosetItem) => void) {
+  if (backfilling) return;
+  backfilling = true;
+  try {
+    await backfill(items, onUpdated);
+  } finally {
+    backfilling = false;
+  }
+}
+
+let cutoutUnsupported = false; // 이 기기에서 배경 제거가 안 되면 다시 시도하지 않음
+
+async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => void) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return;
+  const todo = items.filter((i) => !i.has_thumbs || (!i.cutout_path && !cutoutUnsupported));
+
+  for (const item of todo) {
+    try {
+      const original = await download(item.original_path, `${item.id}.jpg`);
+      if (!original) continue;
+      const patch: Partial<ClosetItem> = {};
+
+      if (!item.cutout_path && !cutoutUnsupported) {
+        const cutout_path = await uploadCutout(session.user.id, item.id, original.uri);
+        if (cutout_path) Object.assign(patch, { cutout_path, display: "product" as const });
+        else cutoutUnsupported = true;
+      }
+      if (!item.has_thumbs) {
+        // 새로 만든 컷은 썸네일도 함께 올라감. 예전에 있던 컷만 썸네일을 따로 만듦
+        const oldCutout = !patch.cutout_path ? item.cutout_path : null;
+        const cutThumbOk = oldCutout
+          ? await download(oldCutout, `${item.id}.cutout.png`).then((f) => (f ? uploadCutoutThumb(oldCutout, f.uri) : false))
+          : true;
+        if ((await uploadOriginalThumb(item.original_path, original.uri)) && cutThumbOk) patch.has_thumbs = true;
+      }
+      if (!Object.keys(patch).length) continue;
+
+      const { error } = await supabase.from("items").update(patch).eq("id", item.id);
+      if (!error) onUpdated(await withListImage({ ...item, ...patch }));
+    } catch {
+      // 하나 실패해도 다음 옷 계속
+    }
+  }
 }

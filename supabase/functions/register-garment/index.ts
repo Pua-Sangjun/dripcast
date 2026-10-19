@@ -16,7 +16,8 @@ const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const TAG_MODEL = Deno.env.get("TAG_MODEL") ?? "gemini-3.5-flash-lite";
 const IMAGE_MODEL = Deno.env.get("IMAGE_MODEL") ?? "gemini-nano-banana-2.1";
 const BG_HEX = "#F4F4F4";
-const DAILY_LIMIT = envLimit("DAILY_REGISTER_LIMIT", 20);
+// 배경 제거는 기기에서, 서버는 태깅만 하므로 처음 옷장 채우기에 넉넉하게
+const DAILY_LIMIT = envLimit("DAILY_REGISTER_LIMIT", 50);
 
 const admin = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -135,10 +136,12 @@ Deno.serve(async (req) => {
     const { data: { user } } = await admin.auth.getUser(jwt);
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    const { itemId, originalPath } = await req.json();
+    const { itemId, originalPath, cutoutPath } = await req.json();
     if (!originalPath?.startsWith(`originals/${user.id}/`)) {
       return json({ error: "invalid path" }, 400);
     }
+    // 기기에서 배경을 지운 PNG (없거나 경로가 이상하면 무시)
+    const cutout = typeof cutoutPath === "string" && cutoutPath.startsWith(`originals/${user.id}/`) ? cutoutPath : null;
 
     // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "items", user.id, DAILY_LIMIT,
@@ -177,7 +180,8 @@ Deno.serve(async (req) => {
       user_id: user.id,
       original_path: originalPath,
       product_path: productPath,
-      display: productPath ? "product" : "original",
+      cutout_path: cutout,
+      display: productPath || cutout ? "product" : "original",
       category: tags.category,
       type: tags.type,
       color: tags.color,
