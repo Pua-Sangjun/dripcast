@@ -3,6 +3,7 @@
 export const color = {
   bg: "#FFFFFF",
   surface: "#F4F4F4", // 상품컷 배경과 동일 (옷 이미지 카드)
+  silhouetteBg: "#F3F3F3", // 실루엣 이미지 배경과 동일 (카드에 테두리 안 생기게)
   grey50: "#F7F7F8",
   grey100: "#EFEFF1",
   grey200: "#E3E3E6",

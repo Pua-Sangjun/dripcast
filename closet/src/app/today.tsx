@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
 import { shownPath } from "../lib/closet";
+import { silhouetteImage, useProfile } from "../lib/profile";
+import { OutfitDoll, canDress } from "../ui/OutfitDoll";
+import { ProfileSetup } from "../ui/ProfileSetup";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
 
@@ -20,6 +23,8 @@ export default function TodayScreen() {
   const [busy, setBusy] = useState<"next" | null>(null);
   const [error, setError] = useState<{ code: AppErrorCode; message: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const profile = useProfile();
+  const [editingProfile, setEditingProfile] = useState(false);
 
   const fetchNew = useCallback(async (prev: string[] = []) => {
     setActionError(null);
@@ -83,7 +88,16 @@ export default function TodayScreen() {
 
   return (
     <View style={s.screen}>
-      <ScreenTitle subtitle={todayLabel()} title="오늘의 추천" />
+      <ScreenTitle
+        subtitle={todayLabel()}
+        title="오늘의 추천"
+        right={profile && (
+          // 내 실루엣 — 눌러서 언제든 변경
+          <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={s.me}>
+            <RNImage source={silhouetteImage(profile.body_set, profile.silhouette)} style={s.meImg} resizeMode="cover" />
+          </Pressable>
+        )}
+      />
 
       {initialLoading ? (
         <LoadingSkeleton />
@@ -111,7 +125,14 @@ export default function TodayScreen() {
             ) : (
               <>
                 <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
-                <Outfit rec={rec} />
+                {profile && canDress(rec.items) ? (
+                  <>
+                    <OutfitDoll items={rec.items} profile={profile} width={200} />
+                    <ItemNames rec={rec} />
+                  </>
+                ) : (
+                  <Outfit rec={rec} />
+                )}
               </>
             )}
             {busy !== "next" && !!rec.tip && (
@@ -128,6 +149,10 @@ export default function TodayScreen() {
           </BottomCTA>
         </>
       )}
+
+      <Modal visible={editingProfile} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingProfile(false)}>
+        <ProfileSetup initial={profile} onDone={() => setEditingProfile(false)} onClose={() => setEditingProfile(false)} />
+      </Modal>
     </View>
   );
 }
@@ -142,6 +167,21 @@ function Weather({ rec }: { rec: Recommendation }) {
         {rain && <Chip label="비 예보" />}
         {max - min >= 8 && <Chip label={`일교차 ${max - min}°`} />}
       </View>
+    </View>
+  );
+}
+
+/** 실루엣 아래 옷 이름 목록 */
+function ItemNames({ rec }: { rec: Recommendation }) {
+  const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  return (
+    <View style={{ gap: space.sm }}>
+      {items.map((i) => (
+        <View key={i.id} style={{ flexDirection: "row", gap: space.md }}>
+          <Text style={[font.caption, { width: 40 }]}>{LABEL[i.category] ?? i.category}</Text>
+          <Text style={[font.label, { flex: 1 }]} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -207,6 +247,8 @@ const s = StyleSheet.create({
   imgBox: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: color.surface, overflow: "hidden", marginBottom: space.xs },
   img: { width: "100%", height: "100%" },
   tip: { padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50 },
+  me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
+  meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
   noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
   actionError: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
 });

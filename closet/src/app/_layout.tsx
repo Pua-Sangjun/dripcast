@@ -3,6 +3,8 @@ import { StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router/tabs";
 import { SymbolView } from "expo-symbols";
 import { supabase } from "../lib/supabase";
+import { loadProfile, useProfile } from "../lib/profile";
+import { ProfileSetup } from "../ui/ProfileSetup";
 import { Button, Notice } from "../ui/components";
 import { color } from "../ui/theme";
 
@@ -17,9 +19,12 @@ async function ensureSession() {
 export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const profile = useProfile(); // undefined = 확인 중/실패, null = 아직 없음 → 처음 시작 화면
 
   const signIn = () =>
     ensureSession()
+      // 프로필을 못 불러와도 앱은 막지 않음 (처음 시작 화면만 건너뜀)
+      .then(() => loadProfile().catch(() => null))
       .then(() => setReady(true))
       .catch((e: any) => setError(e.message ?? String(e)));
 
@@ -43,6 +48,8 @@ export default function RootLayout() {
       </View>
     );
   }
+
+  if (profile === null) return <ProfileSetup onDone={() => {}} />;
 
   return (
     <Tabs

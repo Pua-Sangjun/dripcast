@@ -131,6 +131,48 @@ const brief = (i: Item) => ({
   formality: i.formality,
 });
 
+// ---------- 사용자 실루엣·선호 ----------
+type Profile = {
+  body_set: "female" | "male";
+  silhouette: "straight" | "wave" | "natural" | null;
+  fit: "slim" | "regular" | "over";
+  concerns: string[];
+};
+
+const SILHOUETTE_GUIDE: Record<string, string> = {
+  straight: "단단한 실루엣(상체에 볼륨이 있고 탄탄함) → 깔끔한 정핏·심플한 디자인이 어울림, 부해 보이는 레이어링은 피하기",
+  wave: "부드러운 실루엣(상체가 가늘고 하체에 무게) → 짧은 기장 상의·하이웨이스트·가벼운 소재로 시선을 위로",
+  natural: "시원한 실루엣(어깨가 넓고 골격이 도드라짐, 팔다리가 김) → 여유 있는 오버핏·루즈한 실루엣이 어울림",
+};
+const FIT_LABEL = { slim: "슬림핏", regular: "레귤러핏", over: "오버핏" } as const;
+
+function profileLines(profile: Profile | null, learnedFit: string | null) {
+  if (!profile) return [];
+  return [
+    profile.silhouette ? `체형: ${SILHOUETTE_GUIDE[profile.silhouette]}` : "",
+    `평소 선호하는 핏: ${FIT_LABEL[profile.fit]}`,
+    profile.concerns.length ? `신경 쓰는 부분: ${profile.concerns.join(", ")}` : "",
+    learnedFit ? `최근 실제로 입겠다고 고른 옷은 주로 '${learnedFit}' 핏이야. 이 경향을 존중해.` : "",
+  ];
+}
+
+/** 최근 30일 "이거 입을래요"한 코디의 옷 핏 중 가장 많은 것 (충분히 쌓였을 때만) */
+function learnedFitFrom(acceptedItemIds: string[][], items: Item[]) {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const ids of acceptedItemIds) {
+    for (const id of ids) {
+      const fit = byId.get(id)?.tags.fit;
+      if (!fit) continue;
+      counts.set(fit, (counts.get(fit) ?? 0) + 1);
+      total++;
+    }
+  }
+  const [top, n] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+  return total >= 6 && n / total >= 0.5 ? top : null;
+}
+
 async function pickWithLLM(input: {
   weather: TodayWeather;
   formalityLabel: string;
@@ -138,15 +180,19 @@ async function pickWithLLM(input: {
   needOuter: boolean;
   cands: Record<string, Item[]>;
   avoidCombo: string[];
+  profile: Profile | null;
+  learnedFit: string | null;
 }) {
+  const who = input.profile?.body_set === "female" ? "여성" : input.profile?.body_set === "male" ? "남성" : "";
   const prompt = [
-    "너는 남성 데일리룩 스타일리스트야. 아래 후보 옷들 중에서 오늘 입을 조합 하나를 골라.",
+    `너는 ${who ? who + " " : ""}데일리룩 스타일리스트야. 아래 후보 옷들 중에서 오늘 입을 조합 하나를 골라.`,
+    ...profileLines(input.profile, input.learnedFit),
     `날씨: 최저 ${input.weather.min}도, 최고 ${input.weather.max}도, 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보 있음" : ""}`,
     `일정: ${input.events.length ? input.events.join(", ") : "특별한 일정 없음"} (${input.formalityLabel})`,
     input.needOuter
       ? "아침저녁이 쌀쌀하거나 일교차가 커서 아우터는 반드시 골라. 낮에 벗어도 상의만으로 괜찮아야 해."
       : "아우터는 필요할 때만 골라.",
-    "색 조합이 자연스럽고, 상의·하의 핏 밸런스가 맞는 걸 우선해.",
+    "색 조합이 자연스럽고, 상의·하의 핏 밸런스가 맞는 걸 우선해. 체형·선호가 있으면 이유에 자연스럽게 녹여서 말해(체형을 평가하는 말투는 금지).",
     input.avoidCombo.length ? `직전에 추천한 조합(${input.avoidCombo.join(", ")})과는 최소 2개 이상 다르게 골라.` : "",
     "반드시 아래 후보의 id 중에서만 골라.",
     "",
@@ -194,10 +240,13 @@ Deno.serve(async (req) => {
 
     // 날씨 + 옷장 + 최근 착용 기록 병렬 조회
     const since = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
-    const [weather, itemsRes, logsRes] = await Promise.all([
+    const monthAgo = new Date(Date.now() - 30 * 86400_000).toISOString();
+    const [weather, itemsRes, logsRes, profileRes, acceptedRes] = await Promise.all([
       fetchTodayWeather(lat, lon),
       admin.from("items").select("*").eq("user_id", user.id),
       admin.from("wear_logs").select("item_id, worn_on").eq("user_id", user.id).gte("worn_on", since),
+      admin.from("profiles").select("body_set, silhouette, fit, concerns").eq("user_id", user.id).maybeSingle(),
+      admin.from("outfits").select("item_ids").eq("user_id", user.id).eq("accepted", true).gte("created_at", monthAgo),
     ]);
     if (itemsRes.error) throw itemsRes.error;
     const items = (itemsRes.data ?? []) as Item[];
@@ -228,6 +277,8 @@ Deno.serve(async (req) => {
       pick = await pickWithLLM({
         weather, formalityLabel: f.label, events, needOuter: w.needOuter && cands.outer.length > 0,
         cands, avoidCombo: previousItemIds,
+        profile: (profileRes.data as Profile | null) ?? null,
+        learnedFit: learnedFitFrom((acceptedRes.data ?? []).map((o) => o.item_ids as string[]), items),
       });
     } catch (e) {
       console.error("LLM pick failed:", e);

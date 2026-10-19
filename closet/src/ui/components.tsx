@@ -42,12 +42,15 @@ export function BottomCTA({ children }: { children: ReactNode }) {
 }
 
 /** 큰 왼쪽 정렬 타이틀 (네이티브 헤더 대신) */
-export function ScreenTitle({ title, subtitle }: { title: string; subtitle?: string }) {
+export function ScreenTitle({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
   const { top } = useSafeAreaInsets();
   return (
-    <View style={{ paddingTop: top + space.lg, paddingHorizontal: space.xl, paddingBottom: space.lg, gap: space.xs }}>
-      {!!subtitle && <Text style={font.caption}>{subtitle}</Text>}
-      <Text style={font.title}>{title}</Text>
+    <View style={{ paddingTop: top + space.lg, paddingHorizontal: space.xl, paddingBottom: space.lg, flexDirection: "row", alignItems: "flex-end" }}>
+      <View style={{ flex: 1, gap: space.xs }}>
+        {!!subtitle && <Text style={font.caption}>{subtitle}</Text>}
+        <Text style={font.title}>{title}</Text>
+      </View>
+      {right}
     </View>
   );
 }
