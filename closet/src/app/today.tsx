@@ -56,7 +56,7 @@ export default function TodayScreen() {
     return (
       <View style={s.center}>
         <Text style={s.muted}>{error ?? "추천을 불러오지 못했어요"}</Text>
-        <Btn label="다시 시도" onPress={() => load()} />
+        <Btn label="다시 시도" onPress={() => load()} solo />
       </View>
     );
   }
@@ -98,10 +98,10 @@ export default function TodayScreen() {
   );
 }
 
-function Btn(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean }) {
+function Btn(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; solo?: boolean }) {
   return (
     <Pressable onPress={p.onPress} disabled={p.disabled}
-      style={[s.btn, p.primary && s.btnPrimary, p.disabled && { opacity: 0.5 }]}>
+      style={[s.btn, p.solo && s.btnSolo, p.primary && s.btnPrimary, p.disabled && { opacity: 0.5 }]}>
       <Text style={[s.btnText, p.primary && { color: "#fff" }]}>{p.label}</Text>
     </Pressable>
   );
@@ -123,5 +123,6 @@ const s = StyleSheet.create({
   row: { flexDirection: "row", gap: 12 },
   btn: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: "#eee", alignItems: "center" },
   btnPrimary: { backgroundColor: "#111" },
+  btnSolo: { flex: 0, paddingHorizontal: 32 }, // 세로 컨테이너에서 늘어나지 않게
   btnText: { fontWeight: "600" },
 });

@@ -24,8 +24,13 @@ const FALLBACK = { lat: 37.5403, lon: 127.0185 };
 async function getCoords() {
   const { granted } = await Location.requestForegroundPermissionsAsync();
   if (!granted) return FALLBACK;
-  const pos = await Location.getLastKnownPositionAsync() ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
-  return pos ? { lat: pos.coords.latitude, lon: pos.coords.longitude } : FALLBACK;
+  try {
+    const pos = await Location.getLastKnownPositionAsync() ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
+    return pos ? { lat: pos.coords.latitude, lon: pos.coords.longitude } : FALLBACK;
+  } catch {
+    // 위치를 못 잡는 경우(실내, 시뮬레이터 위치 미설정 등)도 기본값으로
+    return FALLBACK;
+  }
 }
 
 /** 오늘 기기 캘린더 일정 제목들 (권한 없으면 빈 배열) */

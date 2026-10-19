@@ -198,7 +198,9 @@ Deno.serve(async (req) => {
     });
   } catch (e) {
     console.error(e);
-    return json({ error: String(e) }, 500);
+    // PostgrestError 등 Error가 아닌 객체도 메시지가 보이게
+    const message = e instanceof Error ? e.message : (e as { message?: string })?.message ?? JSON.stringify(e);
+    return json({ error: "internal", message }, 500);
   }
 });
 
