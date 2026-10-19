@@ -68,7 +68,7 @@ export default function TodayScreen() {
       {/* 날씨 */}
       <View style={s.weather}>
         <Text style={s.temp}>{rec.weather.min}° / {rec.weather.max}°</Text>
-        <Text style={s.muted}>
+        <Text style={[s.muted, { textAlign: "left" }]}>
           강수확률 {rec.weather.pop}%{rec.weather.rain ? " · 비 예보" : ""}
         </Text>
       </View>
