@@ -6,16 +6,9 @@ import type { ClosetItem } from "../lib/closet";
 import { Skeleton } from "./components";
 import { color, font, radius, space } from "./theme";
 
-// 원목 옷장 색 — 앱 전체 톤(흰색·회색)을 해치지 않게 옅게
-const wood = {
-  frame: "#E6D6C1",
-  inside: "#FBF7F1",
-  rod: "#B9A386",
-  shelf: "#EADCC8",
-  shelfEdge: "#D8C5AB",
-} as const;
-
+// 깔끔한 바탕(흰 배경·얇은 선) + 귀여움은 작은 움직임으로
 const ITEM_W = 92;
+const HANGER = 30;
 
 type Props = {
   items: ClosetItem[] | null; // null = 불러오는 중
@@ -27,19 +20,12 @@ export function Wardrobe({ items, onPress }: Props) {
   const accessories = by("accessory");
 
   return (
-    <View style={s.frame}>
-      <View style={s.inside}>
-        <Rail label="아우터" items={by("outer")} onPress={onPress} />
-        <Rail label="상의" items={by("top")} onPress={onPress} />
-        <Shelf label="하의" items={by("bottom")} onPress={onPress} />
-        <Shelf label="신발" items={by("shoes")} onPress={onPress} small />
-        {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} small />}
-      </View>
-      {/* 옷장 다리 */}
-      <View style={s.legs}>
-        <View style={s.leg} />
-        <View style={s.leg} />
-      </View>
+    <View style={s.wardrobe}>
+      <Rail label="아우터" items={by("outer")} onPress={onPress} />
+      <Rail label="상의" items={by("top")} onPress={onPress} />
+      <Shelf label="하의" items={by("bottom")} onPress={onPress} />
+      <Shelf label="신발" items={by("shoes")} onPress={onPress} small />
+      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} small />}
     </View>
   );
 }
@@ -49,7 +35,7 @@ function Rail({ label, items, onPress }: { label: string; items: ClosetItem[] | 
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
-      <View>
+      <View style={s.bleed}>
         <View style={s.rod} />
         {items?.length ? (
           <FlatList
@@ -67,25 +53,31 @@ function Rail({ label, items, onPress }: { label: string; items: ClosetItem[] | 
             {[0, 1, 2].map((n) => <Hanging key={n} index={n} />)}
           </ScrollView>
         ) : (
-          <EmptySlot />
+          <EmptyRail />
         )}
       </View>
     </View>
   );
 }
 
-/** 옷걸이 + 옷. 처음 나타날 때 살짝 흔들리다 멈춤 */
+/** 옷걸이 + 옷. 나타날 때·누를 때 살랑 흔들림 */
 function Hanging({ item, index, onPress }: { item?: ClosetItem; index: number; onPress?: () => void }) {
   const [swing] = useState(() => new Animated.Value(1));
-  useEffect(() => {
-    Animated.spring(swing, { toValue: 0, delay: index * 60, useNativeDriver: true, stiffness: 120, damping: 6 }).start();
-  }, [swing, index]);
+  const settle = (delay = 0) =>
+    Animated.spring(swing, { toValue: 0, delay, useNativeDriver: true, stiffness: 120, damping: 6 }).start();
+  useEffect(() => settle(index * 60), [index]); // eslint-disable-line react-hooks/exhaustive-deps
   const rotate = swing.interpolate({ inputRange: [-1, 1], outputRange: ["-6deg", "6deg"] });
 
+  const press = () => {
+    swing.setValue(0.8);
+    settle();
+    onPress?.();
+  };
+
   return (
-    <Pressable onPress={onPress} disabled={!item}>
+    <Pressable onPress={press} disabled={!item}>
       <Animated.View style={[s.hanging, { transform: [{ rotate }] }]}>
-        <SymbolView name="hanger" tintColor={color.grey500} size={30} style={s.hanger} />
+        <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
         {item ? (
           <Garment item={item} height={ITEM_W * 1.15} />
         ) : (
@@ -96,44 +88,70 @@ function Hanging({ item, index, onPress }: { item?: ClosetItem; index: number; o
   );
 }
 
-/** 선반에 놓인 줄 (하의·신발) */
+/** 빈 봉: 빈 옷걸이 하나가 천천히 흔들림 */
+function EmptyRail() {
+  const [swing] = useState(() => new Animated.Value(-1));
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(swing, { toValue: 1, duration: 1600, useNativeDriver: true }),
+        Animated.timing(swing, { toValue: -1, duration: 1600, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [swing]);
+  const rotate = swing.interpolate({ inputRange: [-1, 1], outputRange: ["-5deg", "5deg"] });
+
+  return (
+    <View style={[s.row, s.emptyRail]}>
+      <Animated.View style={[s.hanging, { transform: [{ rotate }] }]}>
+        <SymbolView name="hanger" tintColor={color.grey200} size={HANGER} style={s.hanger} />
+      </Animated.View>
+      <Text style={[font.caption, s.emptyRailText, { color: color.grey400 }]}>아직 없어요</Text>
+    </View>
+  );
+}
+
+/** 선반 줄 (하의·신발): 옅은 회색 판 위에 놓임 */
 function Shelf({ label, items, onPress, small }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean }) {
   const size = small ? ITEM_W * 0.75 : ITEM_W;
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
-      {items?.length ? (
-        <FlatList
-          horizontal
-          data={items}
-          keyExtractor={(i) => i.id}
-          renderItem={({ item }) => (
-            <Pressable onPress={() => onPress(item)}>
-              <Garment item={item} height={size} width={size} />
-            </Pressable>
-          )}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[s.row, s.shelfRow]}
-          initialNumToRender={5}
-          windowSize={5}
-        />
-      ) : items === null ? (
-        <View style={[s.row, s.shelfRow, { flexDirection: "row" }]}>
-          {[0, 1].map((n) => <Skeleton key={n} style={{ width: size, height: size, borderRadius: radius.sm }} />)}
-        </View>
-      ) : (
-        <EmptySlot />
-      )}
-      <View style={s.shelf} />
+      <View style={s.shelf}>
+        {items?.length ? (
+          <FlatList
+            horizontal
+            data={items}
+            keyExtractor={(i) => i.id}
+            renderItem={({ item }) => (
+              <Pressable onPress={() => onPress(item)}>
+                <Garment item={item} height={size} width={size} />
+              </Pressable>
+            )}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.shelfRow}
+            initialNumToRender={5}
+            windowSize={5}
+          />
+        ) : items === null ? (
+          <View style={[s.shelfRow, { flexDirection: "row" }]}>
+            {[0, 1].map((n) => <Skeleton key={n} style={{ width: size, height: size, borderRadius: radius.sm }} />)}
+          </View>
+        ) : (
+          <Text style={[font.caption, s.emptyShelf]}>아직 없어요</Text>
+        )}
+      </View>
     </View>
   );
 }
 
-/** 배경 지운 컷은 그대로, 원본 사진은 작은 카드로 */
+/** 배경 지운 컷은 그림자와 함께 그대로, 원본 사진은 작은 카드로 */
 function Garment({ item, height, width = ITEM_W }: { item: ClosetItem; height: number; width?: number }) {
   const cutout = item.display === "product" && !!item.cutout_path;
   return (
-    <View style={[{ width, height }, !cutout && s.photoCard]}>
+    <View style={[{ width, height }, cutout ? s.cutoutShadow : s.photoCard]}>
       {item.imageUrl && (
         <Image
           source={{ uri: item.imageUrl, cacheKey: item.imageKey }}
@@ -147,32 +165,30 @@ function Garment({ item, height, width = ITEM_W }: { item: ClosetItem; height: n
   );
 }
 
-/** 빈 칸: 작게 한 줄만 */
-function EmptySlot() {
-  return <Text style={[font.caption, s.empty]}>아직 없어요</Text>;
-}
-
 function SectionLabel({ label, count }: { label: string; count?: number }) {
   return (
-    <Text style={[font.caption, s.label]}>
-      {label}{count ? ` ${count}` : ""}
+    <Text style={font.label}>
+      {label}
+      {!!count && <Text style={font.caption}>  {count}</Text>}
     </Text>
   );
 }
 
 const s = StyleSheet.create({
-  frame: { backgroundColor: wood.frame, borderRadius: radius.lg, padding: 10, paddingBottom: 0 },
-  inside: { backgroundColor: wood.inside, borderRadius: radius.md, paddingVertical: space.lg, gap: space.xl, overflow: "hidden" },
-  legs: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.xl, height: 14 },
-  leg: { width: 18, height: 14, backgroundColor: wood.frame, borderBottomLeftRadius: 4, borderBottomRightRadius: 4 },
-  block: { gap: space.xs },
-  label: { paddingHorizontal: space.lg, color: color.grey600 },
-  rod: { position: "absolute", top: 7, left: space.sm, right: space.sm, height: 6, borderRadius: radius.pill, backgroundColor: wood.rod },
-  row: { paddingHorizontal: space.lg, gap: space.md, alignItems: "flex-end" },
+  wardrobe: { gap: space.xxl },
+  block: { gap: space.md },
+  // 가로 스크롤은 화면 끝까지 (부모 좌우 여백 상쇄)
+  bleed: { marginHorizontal: -space.xl },
+  rod: { position: "absolute", top: 8, left: space.xl, right: space.xl, height: 3, borderRadius: radius.pill, backgroundColor: color.grey200 },
+  row: { paddingHorizontal: space.xl, gap: space.md, alignItems: "flex-start" },
   hanging: { alignItems: "center", transformOrigin: "top" },
-  hanger: { width: 30, height: 30, marginBottom: -6 },
-  shelfRow: { paddingTop: space.xs, minHeight: 40 },
-  shelf: { height: 10, marginHorizontal: space.sm, borderRadius: 3, backgroundColor: wood.shelf, borderBottomWidth: 3, borderBottomColor: wood.shelfEdge },
-  empty: { paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm, color: color.grey400 },
+  hanger: { width: HANGER, height: HANGER, marginBottom: -6 },
+  // 문구는 봉 아래(옷걸이 몸통 높이)에
+  emptyRail: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingBottom: space.xs },
+  emptyRailText: { marginTop: 18 },
+  shelf: { borderRadius: radius.md, backgroundColor: color.grey50, overflow: "visible" },
+  shelfRow: { padding: space.md, gap: space.md },
+  emptyShelf: { padding: space.lg, color: color.grey400 },
+  cutoutShadow: { shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 4 } },
   photoCard: { borderRadius: radius.sm, overflow: "hidden", backgroundColor: color.surface },
 });
