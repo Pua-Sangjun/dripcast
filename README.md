@@ -33,12 +33,14 @@ supabase/
   functions/_shared/kma.ts             기상청 격자 변환 + 오늘 날씨
   functions/register-garment/index.ts  태깅 + 상품컷
   functions/recommend-outfit/index.ts  오늘의 추천
-app/
-  lib/supabase.ts
-  lib/registerGarment.ts
-  lib/recommend.ts                     위치·캘린더 수집, 추천 호출, 착용 기록
-  app/add-garment.tsx                  옷 등록 화면
-  app/today.tsx                        오늘의 추천 화면
+  functions/_shared/quota.ts           유저별 일일 쿼터
+closet/                                Expo 앱 (SDK 58, expo-router)
+  src/lib/supabase.ts
+  src/lib/registerGarment.ts
+  src/lib/recommend.ts                 위치·캘린더 수집, 추천 호출, 착용 기록
+  src/app/_layout.tsx                  익명 로그인 + 탭(오늘의 추천 / 옷 추가)
+  src/app/add-garment.tsx              옷 등록 화면
+  src/app/today.tsx                    오늘의 추천 화면
 ```
 
 ## 직접 준비할 것
@@ -58,28 +60,20 @@ supabase functions deploy register-garment
 supabase functions deploy recommend-outfit
 ```
 모델 교체는 시크릿으로: `TAG_MODEL`, `IMAGE_MODEL`, `PICK_MODEL`
+일일 쿼터도 시크릿으로: `DAILY_REGISTER_LIMIT`(기본 20벌), `DAILY_RECOMMEND_LIMIT`(기본 30회)
 
 ### 2. Expo 앱 (dev build)
-```bash
-npx create-expo-app@latest closet
-cd closet
-npx expo install expo-dev-client expo-image-picker expo-image-manipulator \
-  expo-location expo-calendar \
-  @react-native-async-storage/async-storage react-native-url-polyfill
-npm i @supabase/supabase-js base64-arraybuffer
-```
-`app/lib/*`, `app/app/*.tsx`를 프로젝트로 복사하고 `.env`:
+`closet/`에 이미 구성돼 있어요 (패키지, 권한 문구 config plugin, 익명 로그인, 탭).
+`closet/.env`만 만들면 됩니다 (git에는 올라가지 않음):
 ```
 EXPO_PUBLIC_SUPABASE_URL=...
 EXPO_PUBLIC_SUPABASE_ANON_KEY=...
 ```
-`app.json`의 iOS 권한 문구(`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`,
-`NSLocationWhenInUseUsageDescription`, `NSCalendarsFullAccessUsageDescription`)를 config plugin으로 추가하세요.
-
-로그인은 아직 없으니 Supabase 대시보드에서 익명 로그인을 켜고
-`_layout.tsx`에서 앱 시작 시 `supabase.auth.signInAnonymously()`를 호출하면 됩니다.
+Supabase 대시보드 → Authentication → Sign In / Providers에서 **익명 로그인**을 켜야 앱이 시작됩니다.
 
 ```bash
+cd closet
+npm install
 npx expo run:ios
 ```
 시뮬레이터는 카메라가 없으니 앨범 선택으로 테스트하세요.
