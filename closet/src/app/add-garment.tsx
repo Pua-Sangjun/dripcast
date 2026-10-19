@@ -1,129 +1,168 @@
-import { useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { registerGarment, setDisplay, type RegisterResult } from "../lib/registerGarment";
+import { messageOf } from "../lib/errors";
+import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
+import { color, font, radius, space } from "../ui/theme";
 
-const BG = "#F4F4F4";
+type Phase = "idle" | "working" | "review" | "done";
+
+const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해요", "아주 두꺼워요"];
+const FORMALITY = ["", "아주 캐주얼", "캐주얼", "세미 캐주얼", "단정해요", "포멀해요"];
+// 서버가 단계를 알려주지 않아서 시간에 맞춰 문구만 바꿈
+const STEPS = ["사진을 올리는 중이에요", "어떤 옷인지 살펴보는 중이에요", "옷장에 넣을 사진을 다듬는 중이에요"];
 
 export default function AddGarmentScreen() {
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<RegisterResult | null>(null);
   const [choice, setChoice] = useState<"product" | "original">("product");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const pick = async (fromCamera: boolean) => {
+    setError(null);
     const perm = fromCamera
       ? await ImagePicker.requestCameraPermissionsAsync()
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return;
+    if (!perm.granted) {
+      setError(fromCamera ? "설정에서 카메라 접근을 허용해주세요" : "설정에서 사진 접근을 허용해주세요");
+      return;
+    }
 
     const res = fromCamera
       ? await ImagePicker.launchCameraAsync({ quality: 1 })
       : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
     if (res.canceled) return;
 
-    setLoading(true);
-    setResult(null);
+    setPhase("working");
     try {
       const r = await registerGarment(res.assets[0].uri);
       setResult(r);
       setChoice(r.productUrl ? "product" : "original");
-    } catch (e: any) {
-      Alert.alert("등록 실패", e.message ?? String(e));
-    } finally {
-      setLoading(false);
+      setPhase("review");
+    } catch (e) {
+      setError(messageOf(e));
+      setPhase("idle");
     }
   };
 
   const confirm = async () => {
     if (!result) return;
-    await setDisplay(result.item.id, choice);
-    Alert.alert("옷장에 추가했어요");
+    setSaving(true);
+    setError(null);
+    try {
+      await setDisplay(result.item.id, choice);
+      setPhase("done");
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = () => {
     setResult(null);
+    setError(null);
+    setPhase("idle");
   };
 
   return (
-    <View style={s.container}>
-      {!result && !loading && (
-        <View style={s.row}>
-          <Btn label="촬영하기" onPress={() => pick(true)} />
-          <Btn label="앨범에서 선택" onPress={() => pick(false)} />
-        </View>
-      )}
+    <View style={s.screen}>
+      <ScreenTitle title={phase === "review" ? "이 옷이 맞나요?" : "옷 추가"} />
 
-      {loading && (
-        <View style={s.center}>
-          <ActivityIndicator size="large" />
-          <Text style={s.muted}>옷을 분석하고 상품컷을 만드는 중…</Text>
-        </View>
-      )}
-
-      {result && (
+      {phase === "idle" && (
         <>
-          <Text style={s.title}>{result.item.tags.name_ko}</Text>
-          <Text style={s.muted}>
-            {result.item.color} · 두께 {result.item.warmth}/5 · 포멀 {result.item.formality}/5
-          </Text>
+          <Notice title="옷 사진을 찍어주세요" description={"바닥에 펼치거나 옷걸이에 걸어서\n한 벌씩 찍으면 가장 잘 알아봐요"} />
+          {!!error && <Text style={s.error}>{error}</Text>}
+          <BottomCTA>
+            <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
+            <Button label="촬영하기" onPress={() => pick(true)} />
+          </BottomCTA>
+        </>
+      )}
 
-          {/* 원본 vs 상품컷 비교 → 탭해서 선택 */}
-          <View style={s.compare}>
-            {result.productUrl && (
-              <Card
-                label="AI 상품컷"
-                uri={result.productUrl}
-                selected={choice === "product"}
-                onPress={() => setChoice("product")}
-              />
-            )}
-            {result.originalUrl && (
-              <Card
-                label="원본"
-                uri={result.originalUrl}
-                selected={choice === "original"}
-                onPress={() => setChoice("original")}
-              />
-            )}
-          </View>
+      {phase === "working" && <Working />}
 
-          {!result.productUrl && (
-            <Text style={s.muted}>상품컷 생성에 실패해서 원본으로 등록할게요</Text>
-          )}
+      {phase === "review" && result && (
+        <>
+          <ScrollView contentContainerStyle={s.content}>
+            <View style={s.titleBlock}>
+              <Text style={font.heading}>{result.item.tags.name_ko}</Text>
+              <View style={s.chips}>
+                <Chip label={result.item.color} />
+                <Chip label={WARMTH[result.item.warmth] ?? `두께 ${result.item.warmth}`} />
+                <Chip label={FORMALITY[result.item.formality] ?? `포멀 ${result.item.formality}`} />
+              </View>
+            </View>
 
-          <Btn label="이걸로 등록" onPress={confirm} primary />
+            <View style={s.compare}>
+              {result.productUrl && (
+                <PhotoOption label="정리된 사진" uri={result.productUrl}
+                  selected={choice === "product"} onPress={() => setChoice("product")} />
+              )}
+              {result.originalUrl && (
+                <PhotoOption label="원본" uri={result.originalUrl}
+                  selected={choice === "original"} onPress={() => setChoice("original")}
+                  only={!result.productUrl} />
+              )}
+            </View>
+            {!result.productUrl && <Text style={font.caption}>지금은 원본 사진으로 등록돼요</Text>}
+          </ScrollView>
+
+          {!!error && <Text style={s.error}>{error}</Text>}
+          <BottomCTA>
+            <Button label="다시 찍기" variant="secondary" onPress={reset} disabled={saving} />
+            <Button label="옷장에 추가" onPress={confirm} loading={saving} />
+          </BottomCTA>
+        </>
+      )}
+
+      {phase === "done" && (
+        <>
+          <Notice title="옷장에 추가했어요" description={result?.item.tags.name_ko} />
+          <BottomCTA>
+            <Button label="한 벌 더 추가하기" onPress={reset} />
+          </BottomCTA>
         </>
       )}
     </View>
   );
 }
 
-function Card(p: { label: string; uri: string; selected: boolean; onPress: () => void }) {
+function Working() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setStep((n) => Math.min(n + 1, STEPS.length - 1)), 4000);
+    return () => clearInterval(t);
+  }, []);
   return (
-    <Pressable onPress={p.onPress} style={[s.card, p.selected && s.cardSelected]}>
-      <Image source={{ uri: p.uri }} style={s.img} resizeMode="contain" />
-      <Text style={s.cardLabel}>{p.label}</Text>
-    </Pressable>
+    <View style={s.content}>
+      <Skeleton style={{ width: "100%", aspectRatio: 1 }} />
+      <Text style={[font.body, { textAlign: "center", color: color.grey600 }]}>{STEPS[step]}</Text>
+    </View>
   );
 }
 
-function Btn(p: { label: string; onPress: () => void; primary?: boolean }) {
+function PhotoOption(p: { label: string; uri: string; selected: boolean; onPress: () => void; only?: boolean }) {
   return (
-    <Pressable onPress={p.onPress} style={[s.btn, p.primary && s.btnPrimary]}>
-      <Text style={[s.btnText, p.primary && { color: "#fff" }]}>{p.label}</Text>
+    <Pressable onPress={p.onPress} style={{ flex: 1, gap: space.sm }} disabled={p.only}>
+      <View style={[s.photo, p.selected && !p.only && s.photoSelected]}>
+        <Image source={{ uri: p.uri }} style={s.img} resizeMode="contain" />
+      </View>
+      {!p.only && <Text style={[font.label, { textAlign: "center", color: p.selected ? color.text : color.grey400 }]}>{p.label}</Text>}
     </Pressable>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, padding: 20, gap: 16, backgroundColor: "#fff" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  row: { flexDirection: "row", gap: 12 },
-  title: { fontSize: 20, fontWeight: "700" },
-  muted: { color: "#888" },
-  compare: { flexDirection: "row", gap: 12 },
-  card: { flex: 1, borderRadius: 12, borderWidth: 2, borderColor: "transparent", overflow: "hidden" },
-  cardSelected: { borderColor: "#111" },
-  img: { width: "100%", aspectRatio: 1, backgroundColor: BG },
-  cardLabel: { textAlign: "center", paddingVertical: 8, fontWeight: "600" },
-  btn: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: "#eee", alignItems: "center" },
-  btnPrimary: { backgroundColor: "#111", flex: 0 },
-  btnText: { fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: color.bg },
+  content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xl },
+  titleBlock: { gap: space.md },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
+  compare: { flexDirection: "row", gap: space.md },
+  photo: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: color.surface, overflow: "hidden", borderWidth: 2, borderColor: "transparent" },
+  photoSelected: { borderColor: color.primary },
+  img: { width: "100%", height: "100%" },
+  error: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
 });

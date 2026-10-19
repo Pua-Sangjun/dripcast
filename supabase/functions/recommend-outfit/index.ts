@@ -99,8 +99,8 @@ const PICK_SCHEMA = {
     bottom: { type: "STRING" },
     outer: { type: "STRING", nullable: true },
     shoes: { type: "STRING", nullable: true },
-    reason: { type: "STRING", description: "왜 이 조합인지 한국어 1~2문장, 반말 말고 해요체" },
-    tip: { type: "STRING", description: "레이어링/우산 등 실용 팁 한국어 1문장, 없으면 빈 문자열" },
+    reason: { type: "STRING", description: "왜 이 조합인지 한국어 한 문장, 40자 이내, 해요체(~해요)로. 옷 이름 나열 금지" },
+    tip: { type: "STRING", description: "우산·겉옷 벗기 등 꼭 필요한 실용 팁만 한국어 한 문장 30자 이내 해요체, 특별히 없으면 빈 문자열" },
   },
   required: ["top", "bottom", "reason", "tip"],
 };

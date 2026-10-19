@@ -1,13 +1,18 @@
 import * as Location from "expo-location";
 // SDK 58부터 기존 API는 메인 엔트리에서 호출 시 예외 → legacy 엔트리 사용
 import * as Calendar from "expo-calendar/legacy";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
+import { AppError, toAppError } from "./errors";
 
 export type RecItem = {
   id: string;
   category: "top" | "bottom" | "outer" | "shoes" | "accessory";
   color: string;
   tags: { name_ko?: string };
+  display: "product" | "original";
+  original_path: string;
+  product_path: string | null;
   imageUrl: string | null;
 };
 
@@ -49,22 +54,46 @@ export async function fetchRecommendation(previousItemIds: string[] = []): Promi
   const { data, error } = await supabase.functions.invoke<Recommendation>("recommend-outfit", {
     body: { ...coords, events, previousItemIds },
   });
-  if (error) {
-    // 422(need_more_items) 메시지를 그대로 보여주기
-    const body = await (error as any).context?.json?.().catch(() => null);
-    throw new Error(body?.message ?? error.message);
-  }
+  if (error) throw await toAppError(error);
+  await saveTodayRec(data!, false);
   return data!;
+}
+
+// ---------- 오늘 추천 캐시 (앱을 열자마자 바로 보여주기) ----------
+type Cached = { date: string; rec: Recommendation; worn: boolean };
+const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD (기기 시간대)
+
+async function cacheKey() {
+  const { data: { session } } = await supabase.auth.getSession();
+  return `todayRec:${session?.user.id ?? "anon"}`;
+}
+
+export async function saveTodayRec(rec: Recommendation, worn: boolean) {
+  const v: Cached = { date: today(), rec, worn };
+  await AsyncStorage.setItem(await cacheKey(), JSON.stringify(v)).catch(() => {});
+}
+
+/** 오늘 받은 추천이 있으면 이미지 URL만 새로 서명해서 반환 (서명 URL은 1시간 만료) */
+export async function loadTodayRec(): Promise<{ rec: Recommendation; worn: boolean } | null> {
+  const raw = await AsyncStorage.getItem(await cacheKey()).catch(() => null);
+  if (!raw) return null;
+  const c = JSON.parse(raw) as Cached;
+  if (c.date !== today() || !c.rec.items[0]?.original_path) return null;
+
+  const paths = c.rec.items.map((i) => (i.display === "product" && i.product_path ? i.product_path : i.original_path));
+  const { data } = await supabase.storage.from("garments").createSignedUrls(paths, 60 * 60);
+  const items = c.rec.items.map((i, n) => ({ ...i, imageUrl: data?.[n]?.signedUrl ?? i.imageUrl }));
+  return { rec: { ...c.rec, items }, worn: c.worn };
 }
 
 /** "이거 입었어" → 착용 기록 + 추천 수락 표시 */
 export async function markWorn(rec: Recommendation) {
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error("로그인이 필요해요");
+  if (!user) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
   const [logs, upd] = await Promise.all([
     supabase.from("wear_logs").insert(rec.outfit.item_ids.map((item_id) => ({ user_id: user.id, item_id }))),
     supabase.from("outfits").update({ accepted: true }).eq("id", rec.outfit.id),
   ]);
-  if (logs.error) throw logs.error;
-  if (upd.error) throw upd.error;
+  if (logs.error || upd.error) throw new AppError("unknown", "기록하지 못했어요. 다시 시도해주세요");
+  await saveTodayRec(rec, true);
 }

@@ -1,128 +1,193 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { fetchRecommendation, markWorn, type Recommendation } from "../lib/recommend";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
+import { fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
+import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
+import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
+import { color, font, radius, space } from "../ui/theme";
 
-const BG = "#F4F4F4";
 const LABEL: Record<string, string> = { outer: "아우터", top: "상의", bottom: "하의", shoes: "신발" };
 const ORDER = ["outer", "top", "bottom", "shoes"];
+const todayLabel = () =>
+  new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "long" });
 
 export default function TodayScreen() {
   const [rec, setRec] = useState<Recommendation | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [worn, setWorn] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [busy, setBusy] = useState<"next" | "worn" | null>(null);
+  const [error, setError] = useState<{ code: AppErrorCode; message: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const load = useCallback(async (prev: string[] = []) => {
-    setLoading(true);
-    setError(null);
+  const fetchNew = useCallback(async (prev: string[] = []) => {
+    setActionError(null);
     try {
-      setRec(await fetchRecommendation(prev));
+      const r = await fetchRecommendation(prev);
+      setRec(r);
       setWorn(false);
-    } catch (e: any) {
-      setError(e.message ?? String(e));
-    } finally {
-      setLoading(false);
+      setError(null);
+    } catch (e) {
+      // 이미 보여주던 추천이 있으면 화면은 유지하고 안내만
+      if (prev.length) setActionError(messageOf(e));
+      else setError({ code: codeOf(e), message: messageOf(e) });
     }
   }, []);
 
-  // 첫 로드: loading 초기값이 true라 콜백에서만 상태 갱신
+  // 첫 진입: 오늘 받은 추천이 있으면 즉시 표시, 없으면 새로 받기
   useEffect(() => {
-    fetchRecommendation()
-      .then(setRec)
-      .catch((e: any) => setError(e.message ?? String(e)))
-      .finally(() => setLoading(false));
-  }, []);
+    loadTodayRec()
+      .then((cached) => {
+        if (cached) {
+          setRec(cached.rec);
+          setWorn(cached.worn);
+          return;
+        }
+        return fetchNew();
+      })
+      .finally(() => setInitialLoading(false));
+  }, [fetchNew]);
+
+  // 옷 추가 탭에서 돌아왔을 때, 옷이 부족해서 실패했던 상태면 다시 시도
+  useFocusEffect(useCallback(() => {
+    if (error?.code !== "need_more_items") return;
+    fetchNew().catch(() => {});
+  }, [error?.code, fetchNew]));
+
+  const onNext = async () => {
+    if (!rec) return;
+    setBusy("next");
+    await fetchNew(rec.outfit.item_ids);
+    setBusy(null);
+  };
 
   const onWorn = async () => {
     if (!rec) return;
+    setBusy("worn");
+    setActionError(null);
     try {
       await markWorn(rec);
       setWorn(true);
-    } catch (e: any) {
-      Alert.alert("저장 실패", e.message ?? String(e));
+    } catch (e) {
+      setActionError(messageOf(e));
+    } finally {
+      setBusy(null);
     }
   };
 
-  if (loading) {
-    return (
-      <View style={s.center}>
-        <ActivityIndicator size="large" />
-        <Text style={s.muted}>날씨랑 일정 보고 고르는 중…</Text>
-      </View>
-    );
-  }
-
-  if (error || !rec) {
-    return (
-      <View style={s.center}>
-        <Text style={s.muted}>{error ?? "추천을 불러오지 못했어요"}</Text>
-        <Btn label="다시 시도" onPress={() => load()} solo />
-      </View>
-    );
-  }
-
-  const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  const retry = () => {
+    setError(null);
+    setInitialLoading(true);
+    fetchNew().finally(() => setInitialLoading(false));
+  };
 
   return (
-    <ScrollView contentContainerStyle={s.container}>
-      {/* 날씨 */}
-      <View style={s.weather}>
-        <Text style={s.temp}>{rec.weather.min}° / {rec.weather.max}°</Text>
-        <Text style={[s.muted, { textAlign: "left" }]}>
-          강수확률 {rec.weather.pop}%{rec.weather.rain ? " · 비 예보" : ""}
-        </Text>
-      </View>
+    <View style={s.screen}>
+      <ScreenTitle subtitle={todayLabel()} title="오늘의 추천" />
 
-      {/* 추천 조합 */}
-      <View style={s.grid}>
-        {items.map((i) => (
-          <View key={i.id} style={s.cell}>
-            {i.imageUrl
-              ? <Image source={{ uri: i.imageUrl }} style={s.img} resizeMode="contain" />
-              : <View style={s.img} />}
-            <Text style={s.cat}>{LABEL[i.category] ?? i.category}</Text>
-            <Text style={s.name} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
-          </View>
-        ))}
-      </View>
+      {initialLoading ? (
+        <LoadingSkeleton />
+      ) : error || !rec ? (
+        error?.code === "need_more_items" ? (
+          <Notice title="옷장이 비어 있어요" description={error.message}>
+            <View style={s.noticeAction}>
+              <Button label="옷 추가하러 가기" onPress={() => router.navigate("/add-garment")} />
+            </View>
+          </Notice>
+        ) : (
+          <Notice title="추천을 불러오지 못했어요" description={error?.message}>
+            <View style={s.noticeAction}>
+              <Button label="다시 시도" variant="secondary" onPress={retry} />
+            </View>
+          </Notice>
+        )
+      ) : (
+        <>
+          <ScrollView contentContainerStyle={s.content}>
+            <Weather rec={rec} />
+            {/* 핵심 메시지를 먼저: 이유 → 옷 → 팁 */}
+            <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
+            <Outfit rec={rec} />
+            {!!rec.tip && (
+              <View style={s.tip}>
+                <Text style={[font.body, { fontSize: 15, color: color.grey600 }]}>{rec.tip}</Text>
+              </View>
+            )}
+          </ScrollView>
 
-      {/* 이유 + 팁 */}
-      <Text style={s.reason}>{rec.outfit.reason}</Text>
-      {!!rec.tip && <Text style={s.tip}>💡 {rec.tip}</Text>}
-
-      <View style={s.row}>
-        <Btn label="다른 거" onPress={() => load(rec.outfit.item_ids)} />
-        <Btn label={worn ? "기록했어요 ✓" : "이거 입었어"} onPress={onWorn} primary disabled={worn} />
-      </View>
-    </ScrollView>
+          {!!actionError && <Text style={s.actionError}>{actionError}</Text>}
+          <BottomCTA>
+            <Button label="다른 거" variant="secondary" onPress={onNext} loading={busy === "next"} disabled={busy === "worn"} />
+            <Button
+              label={worn ? "입었어요 ✓" : "이거 입을래요"}
+              onPress={onWorn}
+              loading={busy === "worn"}
+              disabled={worn || busy === "next"}
+            />
+          </BottomCTA>
+        </>
+      )}
+    </View>
   );
 }
 
-function Btn(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; solo?: boolean }) {
+function Weather({ rec }: { rec: Recommendation }) {
+  const { min, max, pop, rain } = rec.weather;
   return (
-    <Pressable onPress={p.onPress} disabled={p.disabled}
-      style={[s.btn, p.solo && s.btnSolo, p.primary && s.btnPrimary, p.disabled && { opacity: 0.5 }]}>
-      <Text style={[s.btnText, p.primary && { color: "#fff" }]}>{p.label}</Text>
-    </Pressable>
+    <View style={s.weather}>
+      <Text style={font.heading}>{min}° / {max}°</Text>
+      <View style={s.chips}>
+        <Chip label={`강수 ${pop}%`} />
+        {rain && <Chip label="비 예보" />}
+        {max - min >= 8 && <Chip label={`일교차 ${max - min}°`} />}
+      </View>
+    </View>
+  );
+}
+
+function Outfit({ rec }: { rec: Recommendation }) {
+  const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  return (
+    <View style={s.grid}>
+      {items.map((i) => (
+        <View key={i.id} style={s.cell}>
+          <View style={s.imgBox}>
+            {i.imageUrl && <Image source={{ uri: i.imageUrl }} style={s.img} resizeMode="contain" />}
+          </View>
+          <Text style={font.caption}>{LABEL[i.category] ?? i.category}</Text>
+          <Text style={font.label} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function LoadingSkeleton() {
+  return (
+    <View style={s.content}>
+      <Skeleton style={{ width: 120, height: 28 }} />
+      <View style={s.grid}>
+        {[0, 1, 2].map((n) => (
+          <View key={n} style={s.cell}>
+            <Skeleton style={{ width: "100%", aspectRatio: 1 }} />
+            <Skeleton style={{ width: "60%", height: 16 }} />
+          </View>
+        ))}
+      </View>
+      <Text style={[font.caption, { textAlign: "center" }]}>날씨랑 일정 보고 고르는 중이에요</Text>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  container: { padding: 20, gap: 16, backgroundColor: "#fff" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 20 },
-  muted: { color: "#888", textAlign: "center" },
-  weather: { gap: 4 },
-  temp: { fontSize: 28, fontWeight: "700" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  cell: { width: "47%", gap: 4 },
-  img: { width: "100%", aspectRatio: 1, borderRadius: 12, backgroundColor: BG },
-  cat: { fontSize: 12, color: "#888" },
-  name: { fontWeight: "600" },
-  reason: { fontSize: 15, lineHeight: 22 },
-  tip: { color: "#555", lineHeight: 20 },
-  row: { flexDirection: "row", gap: 12 },
-  btn: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: "#eee", alignItems: "center" },
-  btnPrimary: { backgroundColor: "#111" },
-  btnSolo: { flex: 0, paddingHorizontal: 32 }, // 세로 컨테이너에서 늘어나지 않게
-  btnText: { fontWeight: "600" },
+  screen: { flex: 1, backgroundColor: color.bg },
+  content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xl },
+  weather: { gap: space.sm },
+  chips: { flexDirection: "row", gap: space.xs },
+  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: space.lg },
+  cell: { width: "48%", gap: space.xs },
+  imgBox: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: color.surface, overflow: "hidden", marginBottom: space.xs },
+  img: { width: "100%", height: "100%" },
+  tip: { padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50 },
+  noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
+  actionError: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
 });
