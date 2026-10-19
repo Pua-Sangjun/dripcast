@@ -6,7 +6,7 @@
 2. **오늘의 추천**: 날씨 + 오늘 일정 + 최근 착용 기록 → 내 옷장 안에서 조합 추천
 
 ```
-[옷 등록]  add-garment.tsx → register-garment
+[옷 등록]  closet.tsx (여러 장 선택 → 2장씩 병렬 처리) → register-garment
    ├─ gemini-3.5-flash-lite  : 구조화 JSON 태깅 (카테고리, 색, 두께, 포멀함, 디테일)
    └─ gemini-nano-banana-2.1 : 상품컷 생성 (실패 시 원본 폴백)
 
@@ -39,7 +39,9 @@ closet/                                Expo 앱 (SDK 58, expo-router)
   src/lib/registerGarment.ts
   src/lib/recommend.ts                 위치·캘린더 수집, 추천 호출, 착용 기록
   src/app/_layout.tsx                  익명 로그인 + 탭(오늘의 추천 / 옷 추가)
-  src/app/add-garment.tsx              옷 등록 화면
+  src/app/closet.tsx                   옷장 (목록·여러 장 등록·사진 전환·삭제)
+  src/lib/uploadQueue.ts               등록 대기열 (탭 이동해도 계속 처리)
+  src/ui/                              디자인 기준값 + 공통 컴포넌트
   src/app/today.tsx                    오늘의 추천 화면
 ```
 

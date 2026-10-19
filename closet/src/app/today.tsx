@@ -15,7 +15,7 @@ export default function TodayScreen() {
   const [rec, setRec] = useState<Recommendation | null>(null);
   const [worn, setWorn] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
-  const [busy, setBusy] = useState<"next" | "worn" | null>(null);
+  const [busy, setBusy] = useState<"next" | null>(null);
   const [error, setError] = useState<{ code: AppErrorCode; message: string } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -60,17 +60,16 @@ export default function TodayScreen() {
     setBusy(null);
   };
 
+  // 누르는 즉시 완료로 보여주고, 실패하면 되돌림
   const onWorn = async () => {
     if (!rec) return;
-    setBusy("worn");
+    setWorn(true);
     setActionError(null);
     try {
       await markWorn(rec);
-      setWorn(true);
     } catch (e) {
+      setWorn(false);
       setActionError(messageOf(e));
-    } finally {
-      setBusy(null);
     }
   };
 
@@ -90,7 +89,7 @@ export default function TodayScreen() {
         error?.code === "need_more_items" ? (
           <Notice title="옷장이 비어 있어요" description={error.message}>
             <View style={s.noticeAction}>
-              <Button label="옷 추가하러 가기" onPress={() => router.navigate("/add-garment")} />
+              <Button label="옷 추가하러 가기" onPress={() => router.navigate("/closet")} />
             </View>
           </Notice>
         ) : (
@@ -105,9 +104,15 @@ export default function TodayScreen() {
           <ScrollView contentContainerStyle={s.content}>
             <Weather rec={rec} />
             {/* 핵심 메시지를 먼저: 이유 → 옷 → 팁 */}
-            <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
-            <Outfit rec={rec} />
-            {!!rec.tip && (
+            {busy === "next" ? (
+              <OutfitSkeleton />
+            ) : (
+              <>
+                <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
+                <Outfit rec={rec} />
+              </>
+            )}
+            {busy !== "next" && !!rec.tip && (
               <View style={s.tip}>
                 <Text style={[font.body, { fontSize: 15, color: color.grey600 }]}>{rec.tip}</Text>
               </View>
@@ -116,13 +121,8 @@ export default function TodayScreen() {
 
           {!!actionError && <Text style={s.actionError}>{actionError}</Text>}
           <BottomCTA>
-            <Button label="다른 거" variant="secondary" onPress={onNext} loading={busy === "next"} disabled={busy === "worn"} />
-            <Button
-              label={worn ? "입었어요 ✓" : "이거 입을래요"}
-              onPress={onWorn}
-              loading={busy === "worn"}
-              disabled={worn || busy === "next"}
-            />
+            <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
+            <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
           </BottomCTA>
         </>
       )}
@@ -165,6 +165,16 @@ function LoadingSkeleton() {
   return (
     <View style={s.content}>
       <Skeleton style={{ width: 120, height: 28 }} />
+      <OutfitSkeleton />
+    </View>
+  );
+}
+
+/** 이유 한 줄 + 옷 3칸 자리 */
+function OutfitSkeleton() {
+  return (
+    <>
+      <Skeleton style={{ width: "85%", height: 22 }} />
       <View style={s.grid}>
         {[0, 1, 2].map((n) => (
           <View key={n} style={s.cell}>
@@ -173,8 +183,7 @@ function LoadingSkeleton() {
           </View>
         ))}
       </View>
-      <Text style={[font.caption, { textAlign: "center" }]}>날씨랑 일정 보고 고르는 중이에요</Text>
-    </View>
+    </>
   );
 }
 

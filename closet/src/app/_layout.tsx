@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router/tabs";
 import { SymbolView } from "expo-symbols";
 import { supabase } from "../lib/supabase";
@@ -39,9 +39,7 @@ export default function RootLayout() {
               <Button label="다시 시도" variant="secondary" onPress={retry} />
             </View>
           </Notice>
-        ) : (
-          <ActivityIndicator color={color.grey400} />
-        )}
+        ) : null}
       </View>
     );
   }
@@ -65,10 +63,10 @@ export default function RootLayout() {
         }}
       />
       <Tabs.Screen
-        name="add-garment"
+        name="closet"
         options={{
-          title: "옷 추가",
-          tabBarIcon: ({ color, size }) => <SymbolView name="plus.circle" tintColor={color} size={size} />,
+          title: "옷장",
+          tabBarIcon: ({ color, size }) => <SymbolView name="cabinet" tintColor={color} size={size} />,
         }}
       />
     </Tabs>
