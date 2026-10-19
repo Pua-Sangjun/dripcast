@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Animated, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
@@ -13,25 +13,26 @@ const HANGER = 30;
 type Props = {
   items: ClosetItem[] | null; // null = 불러오는 중
   onPress: (item: ClosetItem) => void;
+  freshIds?: Set<string>; // 방금 추가된 옷 → 등장 애니메이션
 };
 
-export function Wardrobe({ items, onPress }: Props) {
+export function Wardrobe({ items, onPress, freshIds }: Props) {
   const by = (c: ClosetItem["category"]) => items?.filter((i) => i.category === c) ?? null;
   const accessories = by("accessory");
 
   return (
     <View style={s.wardrobe}>
-      <Rail label="아우터" items={by("outer")} onPress={onPress} />
-      <Rail label="상의" items={by("top")} onPress={onPress} />
-      <Shelf label="하의" items={by("bottom")} onPress={onPress} />
-      <Shelf label="신발" items={by("shoes")} onPress={onPress} small />
-      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} small />}
+      <Rail label="아우터" items={by("outer")} onPress={onPress} freshIds={freshIds} />
+      <Rail label="상의" items={by("top")} onPress={onPress} freshIds={freshIds} />
+      <Shelf label="하의" items={by("bottom")} onPress={onPress} freshIds={freshIds} />
+      <Shelf label="신발" items={by("shoes")} onPress={onPress} freshIds={freshIds} small />
+      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} freshIds={freshIds} small />}
     </View>
   );
 }
 
 /** 봉에 옷걸이로 걸린 줄 (아우터·상의) */
-function Rail({ label, items, onPress }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"] }) {
+function Rail({ label, items, onPress, freshIds }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string> }) {
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
@@ -42,7 +43,9 @@ function Rail({ label, items, onPress }: { label: string; items: ClosetItem[] | 
             horizontal
             data={items}
             keyExtractor={(i) => i.id}
-            renderItem={({ item, index }) => <Hanging index={index} item={item} onPress={() => onPress(item)} />}
+            renderItem={({ item, index }) => (
+              <Hanging index={index} item={item} fresh={freshIds?.has(item.id)} onPress={() => onPress(item)} />
+            )}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.row}
             initialNumToRender={5}
@@ -60,13 +63,22 @@ function Rail({ label, items, onPress }: { label: string; items: ClosetItem[] | 
   );
 }
 
-/** 옷걸이 + 옷. 나타날 때·누를 때 살랑 흔들림 */
-function Hanging({ item, index, onPress }: { item?: ClosetItem; index: number; onPress?: () => void }) {
+/** 옷걸이 + 옷. 나타날 때·누를 때 살랑 흔들림. 새 옷은 위에서 툭 떨어져 걸림 */
+function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: number; fresh?: boolean; onPress?: () => void }) {
   const [swing] = useState(() => new Animated.Value(1));
+  const [drop] = useState(() => new Animated.Value(fresh ? 1 : 0));
   const settle = (delay = 0) =>
     Animated.spring(swing, { toValue: 0, delay, useNativeDriver: true, stiffness: 120, damping: 6 }).start();
-  useEffect(() => settle(index * 60), [index]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rotate = swing.interpolate({ inputRange: [-1, 1], outputRange: ["-6deg", "6deg"] });
+  useEffect(() => {
+    if (fresh) {
+      Animated.spring(drop, { toValue: 0, useNativeDriver: true, stiffness: 160, damping: 12 }).start();
+      swing.setValue(1.6); // 떨어진 반동으로 더 크게 흔들림
+    }
+    settle(fresh ? 120 : index * 60);
+  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rotate = swing.interpolate({ inputRange: [-2, 2], outputRange: ["-12deg", "12deg"] });
+  const translateY = drop.interpolate({ inputRange: [0, 1], outputRange: [0, -60] });
+  const opacity = drop.interpolate({ inputRange: [0, 0.8, 1], outputRange: [1, 0.6, 0] });
 
   const press = () => {
     swing.setValue(0.8);
@@ -76,7 +88,7 @@ function Hanging({ item, index, onPress }: { item?: ClosetItem; index: number; o
 
   return (
     <Pressable onPress={press} disabled={!item}>
-      <Animated.View style={[s.hanging, { transform: [{ rotate }] }]}>
+      <Animated.View style={[s.hanging, { opacity, transform: [{ translateY }, { rotate }] }]}>
         <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
         {item ? (
           <Garment item={item} height={ITEM_W * 1.15} />
@@ -114,7 +126,7 @@ function EmptyRail() {
 }
 
 /** 선반 줄 (하의·신발): 옅은 회색 판 위에 놓임 */
-function Shelf({ label, items, onPress, small }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean }) {
+function Shelf({ label, items, onPress, small, freshIds }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string> }) {
   const size = small ? ITEM_W * 0.75 : ITEM_W;
   return (
     <View style={s.block}>
@@ -127,7 +139,9 @@ function Shelf({ label, items, onPress, small }: { label: string; items: ClosetI
             keyExtractor={(i) => i.id}
             renderItem={({ item }) => (
               <Pressable onPress={() => onPress(item)}>
-                <Garment item={item} height={size} width={size} />
+                <Pop fresh={freshIds?.has(item.id)}>
+                  <Garment item={item} height={size} width={size} />
+                </Pop>
               </Pressable>
             )}
             showsHorizontalScrollIndicator={false}
@@ -145,6 +159,15 @@ function Shelf({ label, items, onPress, small }: { label: string; items: ClosetI
       </View>
     </View>
   );
+}
+
+/** 새로 놓인 옷: 뿅 하고 커지며 등장 */
+function Pop({ fresh, children }: { fresh?: boolean; children: ReactNode }) {
+  const [scale] = useState(() => new Animated.Value(fresh ? 0.4 : 1));
+  useEffect(() => {
+    if (fresh) Animated.spring(scale, { toValue: 1, useNativeDriver: true, stiffness: 220, damping: 11 }).start();
+  }, [fresh, scale]);
+  return <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>;
 }
 
 /** 배경 지운 컷은 그림자와 함께 그대로, 원본 사진은 작은 카드로 */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
@@ -19,11 +19,20 @@ export default function ClosetScreen() {
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   const [selected, setSelected] = useState<ClosetItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // 처음 불러온 뒤에 생긴 옷 = 방금 추가된 옷 (등장 애니메이션용)
+  const known = useRef<Set<string> | null>(null);
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
 
   const reload = useCallback(
     () =>
       fetchCloset()
         .then((list) => {
+          const ids = list.map((i) => i.id);
+          if (known.current) {
+            const fresh = ids.filter((id) => !known.current!.has(id));
+            if (fresh.length) setFreshIds((prev) => new Set([...prev, ...fresh]));
+          }
+          known.current = new Set(ids);
           setItems(list);
           // 배경 지운 컷이 없는 옷은 기기에서 하나씩 채워 넣기
           backfillCutouts(list, (next) => setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev));
@@ -86,7 +95,7 @@ export default function ClosetScreen() {
           </Text>
         )}
         {pending.length > 0 && <Uploads jobs={pending} />}
-        <Wardrobe items={items} onPress={setSelected} />
+        <Wardrobe items={items} onPress={setSelected} freshIds={freshIds} />
       </ScrollView>
 
       {!!notice && <Text style={s.notice}>{notice}</Text>}
