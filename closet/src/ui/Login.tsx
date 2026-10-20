@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { APPLE_LOGIN_ENABLED, isAnonymous, linkedProviders, signInWith, signOut, switchToExisting, type Provider } from "../lib/auth";
+import { APPLE_LOGIN_ENABLED, signInWith, switchToExisting, type Provider } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { color, font, radius, space } from "./theme";
 
@@ -127,57 +127,5 @@ const s = StyleSheet.create({
   icon: { position: "absolute", left: space.lg, width: 24, alignItems: "center" },
   googleG: { fontSize: 18, fontWeight: "800", color: "#4285F4" },
   later: { alignSelf: "center", paddingVertical: space.sm },
-  panel: { flex: 1, backgroundColor: color.bg, padding: space.xl, gap: space.xl },
-  panelHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  logout: { alignSelf: "flex-start", paddingVertical: space.sm },
 });
 
-/** 계정 시트 내용: 익명이면 로그인 버튼, 로그인돼 있으면 연결된 계정 + 로그아웃 */
-export function AccountPanel({ onClose }: { onClose: () => void }) {
-  const [state, setState] = useState<{ anonymous: boolean; providers: Provider[] } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = () =>
-    Promise.all([isAnonymous(), linkedProviders()]).then(([anonymous, providers]) => setState({ anonymous, providers }));
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  const logout = () =>
-    Alert.alert("로그아웃할까요?", "다시 로그인하면 옷장이 그대로 돌아와요.", [
-      { text: "취소", style: "cancel" },
-      {
-        text: "로그아웃",
-        style: "destructive",
-        onPress: () => signOut().then(onClose).catch((e) => setError(messageOf(e))),
-      },
-    ]);
-
-  return (
-    <View style={s.panel}>
-      <View style={s.panelHeader}>
-        <Text style={font.heading}>계정</Text>
-        <Pressable onPress={onClose} hitSlop={12}><Text style={[font.label, { color: color.grey500 }]}>닫기</Text></Pressable>
-      </View>
-
-      {state === null ? null : state.anonymous ? (
-        <>
-          <Text style={[font.body, { color: color.grey600 }]}>
-            {"로그인하면 옷장을 안전하게 보관하고\n다른 기기에서도 볼 수 있어요. 지금 옷장은 그대로 이어져요."}
-          </Text>
-          <SocialButtons onSignedIn={onClose} />
-        </>
-      ) : (
-        <>
-          <Text style={font.body}>
-            {state.providers.map((p) => NAMES[p]).join(", ") || "소셜"} 계정으로 로그인했어요
-          </Text>
-          <Pressable onPress={logout} style={s.logout}>
-            <Text style={[font.label, { color: color.danger }]}>로그아웃</Text>
-          </Pressable>
-        </>
-      )}
-      {!!error && <Text style={[font.caption, { color: color.danger }]}>{error}</Text>}
-    </View>
-  );
-}

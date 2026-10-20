@@ -127,6 +127,13 @@ export default function RootLayout() {
             tabBarIcon: ({ color, size }) => <SymbolView name="cabinet" tintColor={color} size={size} />,
           }}
         />
+        <Tabs.Screen
+          name="my"
+          options={{
+            title: "마이",
+            tabBarIcon: ({ color, size }) => <SymbolView name="person" tintColor={color} size={size} />,
+          }}
+        />
       </Tabs>
     );
   }

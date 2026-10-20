@@ -8,8 +8,6 @@ import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } fro
 import { messageOf } from "../lib/errors";
 import { BottomCTA, Button, Chip, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
-import { AccountPanel } from "../ui/Login";
-import { SymbolView } from "expo-symbols";
 import { color, font, radius, space } from "../ui/theme";
 
 const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해요", "아주 두꺼워요"];
@@ -21,7 +19,6 @@ export default function ClosetScreen() {
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   const [selected, setSelected] = useState<ClosetItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
   // 처음 불러온 뒤에 생긴 옷 = 방금 추가된 옷 (등장 애니메이션용)
   const known = useRef<Set<string> | null>(null);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -89,18 +86,7 @@ export default function ClosetScreen() {
 
   return (
     <View style={s.screen}>
-      <ScreenTitle
-        title="옷장"
-        subtitle={items ? `${items.length}벌` : " "}
-        right={
-          <Pressable onPress={() => setAccountOpen(true)} hitSlop={8} style={s.account}>
-            <SymbolView name="person.crop.circle" tintColor={color.grey600} size={28} />
-          </Pressable>
-        }
-      />
-      <Modal visible={accountOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAccountOpen(false)}>
-        <AccountPanel onClose={() => setAccountOpen(false)} />
-      </Modal>
+      <ScreenTitle title="옷장" subtitle={items ? `${items.length}벌` : " "} />
 
       <ScrollView contentContainerStyle={s.content}>
         {empty && (
@@ -277,7 +263,6 @@ const s = StyleSheet.create({
   cell: { width: "31.8%", gap: space.xs },
   thumb: { width: "100%", aspectRatio: 1, borderRadius: radius.sm, backgroundColor: color.surface, overflow: "hidden" },
   img: { width: "100%", height: "100%" },
-  account: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   failedThumb: { borderWidth: 1, borderColor: color.danger },
   failedActions: { flexDirection: "row", justifyContent: "space-between" },
   notice: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },

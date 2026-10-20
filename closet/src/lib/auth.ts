@@ -38,11 +38,16 @@ async function openAndFinish(authUrl: string): Promise<"ok" | "already_exists" |
   const p = parseCallback(res.url);
   const code = p.get("error_code");
   if (code === "identity_already_exists") return "already_exists";
-  if (code || p.get("error")) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
 
   const access_token = p.get("access_token");
   const refresh_token = p.get("refresh_token");
-  if (!access_token || !refresh_token) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+  if (code || p.get("error") || !access_token || !refresh_token) {
+    // 개발 중에는 실제 원인을 보여줌 (토큰 값은 남기지 않음)
+    const detail = [code ?? p.get("error"), p.get("error_description")].filter(Boolean).join(": ")
+      || `토큰 없음 (${[...p.keys()].join(", ") || res.url.split(/[?#]/)[0]})`;
+    if (__DEV__) console.warn("[auth] callback 실패:", detail);
+    throw new AppError("unknown", __DEV__ ? `로그인 실패 — ${detail}` : "로그인하지 못했어요. 다시 시도해주세요");
+  }
   const { error } = await supabase.auth.setSession({ access_token, refresh_token });
   if (error) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
   return "ok";
@@ -118,8 +123,3 @@ export async function signOut() {
   if (error) throw new AppError("network", "인터넷 연결을 확인해주세요");
 }
 
-/** 연결된 소셜 계정 이름 (계정 화면 표시용) */
-export async function linkedProviders(): Promise<Provider[]> {
-  const { data: { user } } = await supabase.auth.getUser();
-  return (user?.identities ?? []).map((i) => i.provider).filter((p): p is Provider => ["kakao", "google", "apple"].includes(p));
-}
