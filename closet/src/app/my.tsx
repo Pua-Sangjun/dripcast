@@ -7,7 +7,6 @@ import { deleteAccount, loadAccount, loadStats, updateNickname, type Account, ty
 import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { FITS, SILHOUETTES, silhouetteImage, useProfile } from "../lib/profile";
-import { SocialButtons } from "../ui/Login";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
@@ -73,7 +72,7 @@ export default function MyScreen() {
               </View>
             </View>
           ) : (
-            <Pressable style={s.profileRow} onPress={account.anonymous ? undefined : editNickname} disabled={account.anonymous}>
+            <Pressable style={s.profileRow} onPress={editNickname}>
               {account.avatarUrl ? (
                 <Image source={{ uri: account.avatarUrl }} style={s.avatar} cachePolicy="memory-disk" />
               ) : (
@@ -84,25 +83,15 @@ export default function MyScreen() {
                 </View>
               )}
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={font.heading}>{account.anonymous ? "게스트" : account.nickname ?? "이름 없음"}</Text>
+                <Text style={font.heading}>{account.nickname ?? "이름 없음"}</Text>
                 <Text style={font.caption}>
-                  {account.anonymous
-                    ? "로그인하지 않았어요"
-                    : `${account.provider ? PROVIDER_NAME[account.provider] : "소셜"} 계정으로 로그인했어요`}
+                  {`${account.provider ? PROVIDER_NAME[account.provider] : "소셜"} 계정으로 로그인했어요`}
                 </Text>
               </View>
-              {!account.anonymous && <SymbolView name="pencil" tintColor={color.grey400} size={18} />}
+              <SymbolView name="pencil" tintColor={color.grey400} size={18} />
             </Pressable>
           )}
 
-          {account?.anonymous && (
-            <View style={{ gap: space.md, marginTop: space.lg }}>
-              <Text style={[font.body, { color: color.grey600, fontSize: 15 }]}>
-                로그인하면 옷장을 안전하게 보관하고 다른 기기에서도 볼 수 있어요. 지금 옷장은 그대로 이어져요.
-              </Text>
-              <SocialButtons onSignedIn={reload} />
-            </View>
-          )}
         </View>
 
         {/* 작은 기록 */}
@@ -113,18 +102,16 @@ export default function MyScreen() {
 
         {/* 내 정보 */}
         <Section title="내 정보">
-          {!account?.anonymous && <Row label="닉네임" value={account?.nickname ?? ""} onPress={editNickname} />}
+          <Row label="닉네임" value={account?.nickname ?? ""} onPress={editNickname} />
           <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingSilhouette(true)} />
           <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingSilhouette(true)} />
         </Section>
 
         {/* 계정 */}
-        {account && !account.anonymous && (
-          <Section title="계정">
-            <Row label="로그아웃" onPress={logout} />
-            <Row label="회원 탈퇴" onPress={withdraw} muted />
-          </Section>
-        )}
+        <Section title="계정">
+          <Row label="로그아웃" onPress={logout} />
+          <Row label="회원 탈퇴" onPress={withdraw} muted />
+        </Section>
 
         {!!notice && <Text style={[font.caption, { color: color.danger, textAlign: "center" }]}>{notice}</Text>}
       </ScrollView>

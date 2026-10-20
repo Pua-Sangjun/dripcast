@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Alert, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { APPLE_LOGIN_ENABLED, signInWith, switchToExisting, type Provider } from "../lib/auth";
+import { APPLE_LOGIN_ENABLED, signInWith, type Provider } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { color, font, radius, space } from "./theme";
 
@@ -10,11 +10,8 @@ const MARK = require("../../assets/images/splash-icon.png");
 
 const NAMES: Record<Provider, string> = { kakao: "카카오", google: "Google", apple: "Apple" };
 
-/**
- * 소셜 로그인 버튼 묶음. 성공하면 onSignedIn
- * 이미 다른 계정에 연결된 소셜 계정이면 확인 후 그 계정으로 전환
- */
-export function SocialButtons({ onSignedIn }: { onSignedIn: () => void }) {
+/** 소셜 로그인 버튼 묶음 — 로그인되면 앱 상태(onAuthStateChange)가 알아서 다음 화면으로 */
+export function SocialButtons() {
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -22,24 +19,7 @@ export function SocialButtons({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(provider);
     setError(null);
     try {
-      const r = await signInWith(provider);
-      if (r.status === "linked" || r.status === "signed_in") return onSignedIn();
-      if (r.status === "already_exists" && provider !== "apple") {
-        Alert.alert(
-          "이미 가입된 계정이에요",
-          `그 ${NAMES[provider]} 계정으로 로그인할까요?\n지금 옷장에 있는 옷은 옮겨지지 않아요.`,
-          [
-            { text: "취소", style: "cancel" },
-            {
-              text: "로그인",
-              onPress: () =>
-                switchToExisting(provider)
-                  .then((s) => s.status === "signed_in" && onSignedIn())
-                  .catch((e) => setError(messageOf(e))),
-            },
-          ],
-        );
-      }
+      await signInWith(provider);
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -92,8 +72,8 @@ function LoginButton({ provider, busy, onPress }: { provider: Provider; busy: Pr
   );
 }
 
-/** 처음 실행·로그아웃 후 로그인 화면 (건너뛸 수 있음) */
-export function LoginScreen({ onDone }: { onDone: () => void }) {
+/** 로그인 화면 (로그인 필수: 처음 실행·로그아웃·탈퇴 후) */
+export function LoginScreen() {
   const { top, bottom } = useSafeAreaInsets();
   return (
     <View style={[s.screen, { paddingTop: top + space.md, paddingBottom: bottom + space.md }]}>
@@ -108,10 +88,7 @@ export function LoginScreen({ onDone }: { onDone: () => void }) {
       </View>
 
       <View style={s.actions}>
-        <SocialButtons onSignedIn={onDone} />
-        <Pressable onPress={onDone} hitSlop={12} style={s.later}>
-          <Text style={[font.label, { color: color.grey500 }]}>나중에 할게요</Text>
-        </Pressable>
+        <SocialButtons />
       </View>
     </View>
   );
@@ -201,5 +178,4 @@ const s = StyleSheet.create({
   },
   icon: { position: "absolute", left: space.lg, width: 24, height: 24, alignItems: "center", justifyContent: "center" },
   logo: { width: 22, height: 22 },
-  later: { alignSelf: "center", paddingVertical: space.sm },
 });

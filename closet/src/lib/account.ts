@@ -5,7 +5,6 @@ import { AppError, toAppError } from "./errors";
 import type { Provider } from "./auth";
 
 export type Account = {
-  anonymous: boolean;
   provider: Provider | null;
   nickname: string | null; // 앱에서 바꾼 닉네임 > 소셜 계정 이름
   avatarUrl: string | null;
@@ -23,7 +22,6 @@ export async function loadAccount(): Promise<Account> {
   const { data: profile } = await supabase.from("profiles").select("nickname").maybeSingle();
 
   return {
-    anonymous: user.is_anonymous === true,
     provider: (identity?.provider as Provider | undefined) ?? null,
     nickname: profile?.nickname ?? d.name ?? d.full_name ?? d.preferred_username ?? null,
     avatarUrl: d.avatar_url ?? d.picture ?? null,
@@ -53,12 +51,10 @@ export async function loadStats(): Promise<Stats> {
   };
 }
 
-/** 회원 탈퇴: 서버에서 사진·기록·계정 삭제 → 이 기기도 새로 시작 */
+/** 회원 탈퇴: 서버에서 사진·기록·계정 삭제 → 로그인 화면으로 */
 export async function deleteAccount() {
   const { error } = await supabase.functions.invoke("delete-account", { body: {} });
   if (error) throw await toAppError(error);
-  await supabase.auth.signOut({ scope: "local" }).catch(() => {});
-  await AsyncStorage.clear().catch(() => {}); // 오늘 추천 캐시·로그인 건너뛰기 기록 등
-  const { error: e2 } = await supabase.auth.signInAnonymously();
-  if (e2) throw new AppError("network", "인터넷 연결을 확인해주세요");
+  await AsyncStorage.clear().catch(() => {}); // 오늘 추천 캐시 등
+  await supabase.auth.signOut({ scope: "local" }).catch(() => {}); // → 로그인 화면으로
 }
