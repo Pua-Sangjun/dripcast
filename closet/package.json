@@ -4,6 +4,9 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-google-signin/google-signin": "^16.1.5",
+    "@react-native-kakao/core": "^3.0.0",
+    "@react-native-kakao/user": "^3.0.0",
     "@supabase/supabase-js": "^2.118.0",
     "base64-arraybuffer": "^1.0.2",
     "expo": "~58.0.16",

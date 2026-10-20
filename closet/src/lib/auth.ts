@@ -1,10 +1,11 @@
-// 소셜 로그인 (카카오·Google: Supabase 웹 로그인 창 / Apple: iOS 기본 창)
+// 소셜 로그인 (카카오·Google: 네이티브 로그인 → 없으면 Supabase 웹 로그인 창 / Apple: iOS 기본 창)
 // 익명으로 쓰던 계정에 소셜 계정을 "연결"해서 옷장·기록을 그대로 유지한다.
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { supabase } from "./supabase";
 import { AppError } from "./errors";
+import { nativeIdToken } from "./nativeLogin";
 
 export type Provider = "kakao" | "google" | "apple";
 
@@ -32,7 +33,8 @@ function parseCallback(url: string) {
 }
 
 async function openAndFinish(authUrl: string): Promise<"ok" | "already_exists" | "cancelled"> {
-  const res = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
+  // 임시 세션: iOS의 "…을(를) 사용하여 로그인" 확인창 없이 열림 (Safari 로그인 상태는 공유 안 함)
+  const res = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo, { preferEphemeralSession: true });
   if (res.type !== "success") return "cancelled";
 
   const p = parseCallback(res.url);
@@ -69,6 +71,13 @@ export async function signInWith(provider: Provider): Promise<SignInResult> {
 
   // 게스트로 쌓은 게 있으면 지금 계정에 연결(데이터 유지), 없으면 바로 로그인(로그인 창 한 번)
   const link = (await isAnonymous()) && (await hasGuestData());
+
+  // 1) 네이티브 로그인 (카카오톡 앱 / iOS Google 창)
+  const native = await nativeIdToken(provider);
+  if (native === "cancelled") return { status: "cancelled" };
+  if (native) return idTokenSignIn(provider, native.token, link);
+
+  // 2) 네이티브를 못 쓰면(빌드에 없음·키 미설정) 웹 로그인
   const { data, error } = link
     ? await supabase.auth.linkIdentity({ provider, options: { redirectTo, skipBrowserRedirect: true } })
     : await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true } });
@@ -89,8 +98,33 @@ export async function hasGuestData() {
   return (items.count ?? 0) > 0 || (profile.count ?? 0) > 0;
 }
 
+// 네이티브로 받은 토큰이 이미 다른 계정에 연결돼 있을 때, 다시 로그인 창을 띄우지 않고 그 토큰으로 전환
+let pendingToken: { provider: "kakao" | "google"; token: string } | null = null;
+
+async function idTokenSignIn(provider: "kakao" | "google", token: string, link: boolean): Promise<SignInResult> {
+  const { error } = link
+    ? await supabase.auth.linkIdentity({ provider, token })
+    : await supabase.auth.signInWithIdToken({ provider, token });
+  if (error?.code === "identity_already_exists") {
+    pendingToken = { provider, token };
+    return { status: "already_exists" };
+  }
+  if (error) {
+    if (__DEV__) console.warn("[auth] id token 로그인 실패:", error.code, error.message);
+    throw new AppError("unknown", __DEV__ ? `로그인 실패 — ${error.code ?? ""} ${error.message}` : "로그인하지 못했어요. 다시 시도해주세요");
+  }
+  return { status: link ? "linked" : "signed_in" };
+}
+
 /** 이미 가입된 소셜 계정으로 전환 (지금 기기의 익명 옷장은 옮겨지지 않음) */
 export async function switchToExisting(provider: Exclude<Provider, "apple">): Promise<SignInResult> {
+  if (pendingToken?.provider === provider) {
+    const { token } = pendingToken;
+    pendingToken = null;
+    const { error: e } = await supabase.auth.signInWithIdToken({ provider, token });
+    if (e) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+    return { status: "signed_in" };
+  }
   const { data, error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true } });
   if (error || !data?.url) throw new AppError("unknown", "로그인 창을 열지 못했어요");
   const result = await openAndFinish(data.url);
