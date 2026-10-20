@@ -1,0 +1,73 @@
+/* dripcast — 앱과 같은 톤: 흰 배경, 진한 글자, 회색 카드 */
+:root {
+  --bg: #ffffff;
+  --text: #18181b;
+  --grey50: #f7f7f8;
+  --grey200: #e3e3e6;
+  --grey500: #8a8a93;
+  --grey600: #6a6a73;
+  --radius: 20px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", system-ui, sans-serif;
+  line-height: 1.65;
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+}
+
+a { color: inherit; }
+
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 24px; }
+
+header.top { padding: 20px 0; }
+header.top .wrap { display: flex; align-items: center; gap: 10px; }
+header.top img { width: 32px; height: 32px; }
+header.top a { text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -0.03em; }
+
+/* 홈 */
+.hero { text-align: center; padding: 72px 0 56px; }
+.hero img { width: 120px; height: 120px; transform-origin: 50% 15%; animation: swing 1.4s ease-out 1; }
+.hero h1 { margin: 16px 0 8px; font-size: 40px; letter-spacing: -0.04em; }
+.hero p { margin: 0; font-size: 19px; color: var(--grey600); }
+
+@keyframes swing {
+  0% { transform: rotate(10deg); }
+  30% { transform: rotate(-7deg); }
+  55% { transform: rotate(4deg); }
+  75% { transform: rotate(-2deg); }
+  100% { transform: rotate(0); }
+}
+@media (prefers-reduced-motion: reduce) { .hero img { animation: none; } }
+
+.features { display: grid; gap: 12px; padding-bottom: 64px; }
+.card { background: var(--grey50); border-radius: var(--radius); padding: 24px; }
+.card h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.02em; }
+.card p { margin: 0; color: var(--grey600); }
+
+/* 문서 (개인정보처리방침·약관) */
+.doc { padding-top: 24px; padding-bottom: 64px; } /* 좌우 여백은 .wrap 그대로 */
+.doc h1 { font-size: 30px; letter-spacing: -0.03em; margin: 8px 0 4px; }
+.doc .meta { color: var(--grey500); font-size: 14px; margin: 0 0 32px; }
+.doc h2 { font-size: 19px; margin: 40px 0 12px; letter-spacing: -0.02em; }
+.doc p, .doc li { color: #2e2e33; }
+.doc ul, .doc ol { padding-left: 20px; }
+.doc li { margin: 4px 0; }
+.doc .box { background: var(--grey50); border-radius: 14px; padding: 16px 20px; margin: 12px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--grey200); }
+th { color: var(--grey600); font-weight: 600; background: var(--grey50); }
+.table-scroll { overflow-x: auto; }
+
+footer { border-top: 1px solid var(--grey200); padding: 24px 0 40px; color: var(--grey500); font-size: 14px; }
+footer nav { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+footer a { text-decoration: none; color: var(--grey600); }
+footer a:hover { color: var(--text); }

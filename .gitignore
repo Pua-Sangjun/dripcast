@@ -7,3 +7,9 @@ supabase/.branches/
 # 환경 변수
 .env
 .env*.local
+
+# Playwright 미리보기 캡처
+.playwright-mcp/
+# Vercel 로컬 연결 정보
+.vercel/
+site/.vercel/
