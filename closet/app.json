@@ -55,7 +55,13 @@
           "calendarPermission": "오늘 일정(면접, 운동 등)에 맞춰 옷차림을 추천하려고 캘린더 접근이 필요해요."
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.85088330005-o7pdk4u8enk9v7nurtv8f0a4rib2v3at"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
