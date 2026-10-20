@@ -233,16 +233,13 @@ Deno.serve(async (req) => {
     const { lat, lon, events = [], previousItemIds = [] } = await req.json();
     if (typeof lat !== "number" || typeof lon !== "number") return json({ error: "lat/lon required" }, 400);
 
-    // 날씨·Gemini 호출 전에 일일 쿼터 확인
-    const limited = await checkDailyQuota(admin, "outfits", user.id, DAILY_LIMIT,
-      `추천은 하루 ${DAILY_LIMIT}번까지 받을 수 있어요. 내일 다시 시도해주세요.`);
-    if (limited) return limited;
+    // 날씨는 오래 걸려서 먼저 출발만 시키고, 옷장부터 확인
+    const weatherP = fetchTodayWeather(lat, lon);
+    weatherP.catch(() => {}); // 옷이 부족해 일찍 끝나도 처리 안 된 거부로 남지 않게
 
-    // 날씨 + 옷장 + 최근 착용 기록 병렬 조회
     const since = new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10);
     const monthAgo = new Date(Date.now() - 30 * 86400_000).toISOString();
-    const [weather, itemsRes, logsRes, profileRes, acceptedRes] = await Promise.all([
-      fetchTodayWeather(lat, lon),
+    const [itemsRes, logsRes, profileRes, acceptedRes] = await Promise.all([
       admin.from("items").select("*").eq("user_id", user.id),
       admin.from("wear_logs").select("item_id, worn_on").eq("user_id", user.id).gte("worn_on", since),
       admin.from("profiles").select("body_set, silhouette, fit, concerns").eq("user_id", user.id).maybeSingle(),
@@ -250,6 +247,18 @@ Deno.serve(async (req) => {
     ]);
     if (itemsRes.error) throw itemsRes.error;
     const items = (itemsRes.data ?? []) as Item[];
+
+    // 상의·하의가 없으면 날씨를 기다리지 않고 바로 안내
+    if (!items.some((i) => i.category === "top") || !items.some((i) => i.category === "bottom")) {
+      return json({ error: "need_more_items", message: "추천하려면 상의와 하의를 최소 1벌씩 등록해주세요" }, 422);
+    }
+
+    // Gemini 호출 전에 일일 쿼터 확인
+    const limited = await checkDailyQuota(admin, "outfits", user.id, DAILY_LIMIT,
+      `추천은 하루 ${DAILY_LIMIT}번까지 받을 수 있어요. 내일 다시 시도해주세요.`);
+    if (limited) return limited;
+
+    const weather = await weatherP;
 
     const today = Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10));
     const recentlyWorn = new Map<string, number>();
