@@ -61,6 +61,18 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.85088330005-o7pdk4u8enk9v7nurtv8f0a4rib2v3at"
         }
+      ],
+      [
+        "@react-native-kakao/core",
+        {
+          "nativeAppKey": "f56a374b053e90244583f6edb9dbd067",
+          "android": {
+            "authCodeHandlerActivity": true
+          },
+          "ios": {
+            "handleKakaoOpenUrl": true
+          }
+        }
       ]
     ],
     "experiments": {
