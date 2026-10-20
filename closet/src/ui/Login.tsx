@@ -117,13 +117,14 @@ export function LoginScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-// 봉에 걸린 빈 옷걸이 3개 — 가운데는 구름 옷걸이 로고. 고리 위치(위에서부터 비율)에 맞춰 봉에 걸림
+// 봉에 걸린 빈 옷걸이 3개 — 가운데는 구름 옷걸이 로고
+// hook = 고리 곡선의 한가운데(위에서부터 비율): 봉이 이 높이를 지나가야 고리가 봉을 감싼 것처럼 보임
 const HANGERS = [
-  { kind: "plain", size: 64, hook: 0.14 },
-  { kind: "logo", size: 104, hook: 0.15 },
-  { kind: "plain", size: 64, hook: 0.14 },
+  { kind: "plain", size: 64, hook: 0.27 },
+  { kind: "logo", size: 104, hook: 0.24 },
+  { kind: "plain", size: 64, hook: 0.27 },
 ] as const;
-const ROD_Y = 24; // 봉의 위치 (봉 묶음 기준)
+const ROD_Y = 34; // 봉의 가운데 높이 (봉 묶음 기준)
 
 /** 빈 옷걸이 봉: 옷걸이들이 서로 다른 박자로 살랑살랑 (동작 줄이기 설정이면 정지) */
 function Rack() {
@@ -162,14 +163,14 @@ function SwayingHanger({ kind, size, hook, index, still }: { kind: "plain" | "lo
 
   const amp = kind === "logo" ? 4 : 6;
   const rotate = sway.interpolate({ inputRange: [-1, 1], outputRange: [`-${amp}deg`, `${amp}deg`] });
-  const hookTop = size * hook;
+  const grip = size * hook; // 봉이 지나가는 지점
   return (
     <Animated.View
       style={{
         width: size,
         height: size,
-        marginTop: ROD_Y - hookTop + 1, // 고리 끝이 봉에 걸리게
-        transformOrigin: `50% ${hook * 100}%`, // 고리를 축으로 흔들림
+        marginTop: ROD_Y - grip, // 봉(가운데 ROD_Y)이 고리 안쪽을 지나가게
+        transformOrigin: `50% ${hook * 100}%`, // 봉에 걸린 지점을 축으로 흔들림
         transform: [{ rotate }],
       }}
     >
