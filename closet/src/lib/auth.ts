@@ -67,8 +67,9 @@ export async function isAnonymous() {
 export async function signInWith(provider: Provider): Promise<SignInResult> {
   if (provider === "apple") return signInWithApple();
 
-  const anonymous = await isAnonymous();
-  const { data, error } = anonymous
+  // 게스트로 쌓은 게 있으면 지금 계정에 연결(데이터 유지), 없으면 바로 로그인(로그인 창 한 번)
+  const link = (await isAnonymous()) && (await hasGuestData());
+  const { data, error } = link
     ? await supabase.auth.linkIdentity({ provider, options: { redirectTo, skipBrowserRedirect: true } })
     : await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true } });
   if (error || !data?.url) throw new AppError("unknown", "로그인 창을 열지 못했어요");
@@ -76,7 +77,16 @@ export async function signInWith(provider: Provider): Promise<SignInResult> {
   const result = await openAndFinish(data.url);
   if (result === "cancelled") return { status: "cancelled" };
   if (result === "already_exists") return { status: "already_exists" };
-  return { status: anonymous ? "linked" : "signed_in" };
+  return { status: link ? "linked" : "signed_in" };
+}
+
+/** 게스트로 쌓은 데이터(옷·실루엣 설정)가 있는지 — 있을 때만 지금 계정에 연결해서 이어감 */
+export async function hasGuestData() {
+  const [items, profile] = await Promise.all([
+    supabase.from("items").select("id", { count: "exact", head: true }),
+    supabase.from("profiles").select("user_id", { count: "exact", head: true }),
+  ]);
+  return (items.count ?? 0) > 0 || (profile.count ?? 0) > 0;
 }
 
 /** 이미 가입된 소셜 계정으로 전환 (지금 기기의 익명 옷장은 옮겨지지 않음) */

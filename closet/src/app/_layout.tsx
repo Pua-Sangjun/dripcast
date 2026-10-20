@@ -53,12 +53,20 @@ export default function RootLayout() {
 
   // 계정이 바뀌면(로그인·다른 계정 전환·로그아웃) 프로필을 다시 불러오고 화면을 새로 그림
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    // 로그아웃·회원 탈퇴 → 새 게스트 계정이 준비되면 로그인 화면으로
+    // (게스트 계정 전에 띄우면 그 사이 로그인 버튼이 연결할 계정이 없어 실패)
+    let signedOut = false;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       const id = session?.user.id ?? null;
       setUserId((prev) => {
         if (prev && id && prev !== id) loadProfile().catch(() => null);
         return id;
       });
+      if (event === "SIGNED_OUT") signedOut = true;
+      if (event === "SIGNED_IN" && signedOut && session?.user.is_anonymous) {
+        signedOut = false;
+        setAskLogin(true);
+      }
     });
     return () => data.subscription.unsubscribe();
   }, []);
