@@ -22,6 +22,8 @@ export type Recommendation = {
   items: RecItem[];
   weather: { min: number; max: number; pop: number; rain: boolean };
   tip: string;
+  /** 실루엣에 입힌 그림 (앱에서만 쓰는 값, dress-outfit 결과) */
+  dressed?: { url: string; path: string };
 };
 
 // 위치 권한 거부 시 서울(옥수동 근처) 기본값
@@ -85,7 +87,12 @@ export async function loadTodayRec(): Promise<{ rec: Recommendation; worn: boole
     i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path);
   const { data } = await supabase.storage.from("garments").createSignedUrls(paths, 60 * 60);
   const items = c.rec.items.map((i, n) => ({ ...i, imageUrl: data?.[n]?.signedUrl ?? i.imageUrl }));
-  return { rec: { ...c.rec, items }, worn: c.worn };
+  let dressed = c.rec.dressed;
+  if (dressed) {
+    const { data: d } = await supabase.storage.from("garments").createSignedUrl(dressed.path, 60 * 60);
+    dressed = d?.signedUrl ? { ...dressed, url: d.signedUrl } : undefined;
+  }
+  return { rec: { ...c.rec, items, dressed }, worn: c.worn };
 }
 
 /** "이거 입었어" → 착용 기록 + 추천 수락 표시 */
@@ -98,4 +105,20 @@ export async function markWorn(rec: Recommendation) {
   ]);
   if (logs.error || upd.error) throw new AppError("unknown", "기록하지 못했어요. 다시 시도해주세요");
   await saveTodayRec(rec, true);
+}
+
+/** 오늘의 코디를 내 실루엣에 입힌 그림 (같은 조합이면 서버가 예전 그림을 재사용) */
+export async function dressOutfit(rec: Recommendation): Promise<Recommendation> {
+  const { data, error } = await supabase.functions.invoke<{ url: string; path: string }>("dress-outfit", {
+    body: { outfitId: rec.outfit.id },
+  });
+  if (error) throw await toAppError(error);
+  if (!data?.url) throw new AppError("unknown", "입혀보지 못했어요");
+  const next = { ...rec, dressed: { url: data.url, path: data.path } };
+
+  // 캐시에 저장된 오늘 추천이 같은 코디면 그림도 같이 저장
+  const raw = await AsyncStorage.getItem(await cacheKey()).catch(() => null);
+  const c = raw ? (JSON.parse(raw) as Cached) : null;
+  if (c?.rec.outfit.id === rec.outfit.id) await saveTodayRec(next, c.worn);
+  return next;
 }

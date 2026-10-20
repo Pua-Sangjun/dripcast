@@ -15,6 +15,8 @@ const decodeBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCo
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const TAG_MODEL = Deno.env.get("TAG_MODEL") ?? "gemini-3.5-flash-lite";
 const IMAGE_MODEL = Deno.env.get("IMAGE_MODEL") ?? "gemini-nano-banana-2.1";
+// AI 상품컷은 기본 꺼짐 (배경 제거는 기기에서 무료로). 켜려면 시크릿 PRODUCT_SHOT=on
+const PRODUCT_SHOT = Deno.env.get("PRODUCT_SHOT") === "on";
 const BG_HEX = "#F4F4F4";
 // 배경 제거는 기기에서, 서버는 태깅만 하므로 처음 옷장 채우기에 넉넉하게
 const DAILY_LIMIT = envLimit("DAILY_REGISTER_LIMIT", 50);
@@ -162,7 +164,7 @@ Deno.serve(async (req) => {
 
     // 2) 상품컷 — 실패해도 원본으로 등록은 진행 (폴백)
     let productPath: string | null = null;
-    try {
+    if (PRODUCT_SHOT) try {
       const shot = await generateProductShot(imgB64, mime, tags);
       productPath = `products/${user.id}/${itemId}.png`;
       const { error: upErr } = await admin.storage

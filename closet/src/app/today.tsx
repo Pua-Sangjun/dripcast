@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
-import { fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
+import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
 import { shownPath } from "../lib/closet";
 import { silhouetteImage, useProfile } from "../lib/profile";
-import { OutfitDoll, canDress } from "../ui/OutfitDoll";
+import { DressedLook } from "../ui/DressedLook";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
@@ -25,6 +25,17 @@ export default function TodayScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const profile = useProfile();
   const [editingProfile, setEditingProfile] = useState(false);
+  const [dressFailed, setDressFailed] = useState<string | null>(null);
+
+  // 실루엣에 입히기 (자동). 실패하면 옷 사진 격자로 대체
+  const hasProfile = !!profile;
+  const dress = useCallback((r: Recommendation) => {
+    if (!hasProfile || r.dressed) return;
+    setDressFailed(null);
+    dressOutfit(r)
+      .then((next) => setRec((cur) => (cur?.outfit.id === next.outfit.id ? next : cur)))
+      .catch((e) => setDressFailed(messageOf(e)));
+  }, [hasProfile]);
 
   const fetchNew = useCallback(async (prev: string[] = []) => {
     setActionError(null);
@@ -33,12 +44,13 @@ export default function TodayScreen() {
       setRec(r);
       setWorn(false);
       setError(null);
+      dress(r);
     } catch (e) {
       // 이미 보여주던 추천이 있으면 화면은 유지하고 안내만
       if (prev.length) setActionError(messageOf(e));
       else setError({ code: codeOf(e), message: messageOf(e) });
     }
-  }, []);
+  }, [dress]);
 
   // 첫 진입: 오늘 받은 추천이 있으면 즉시 표시, 없으면 새로 받기
   useEffect(() => {
@@ -47,12 +59,13 @@ export default function TodayScreen() {
         if (cached) {
           setRec(cached.rec);
           setWorn(cached.worn);
+          dress(cached.rec);
           return;
         }
         return fetchNew();
       })
       .finally(() => setInitialLoading(false));
-  }, [fetchNew]);
+  }, [fetchNew, dress]);
 
   // 옷 추가 탭에서 돌아왔을 때, 옷이 부족해서 실패했던 상태면 다시 시도
   useFocusEffect(useCallback(() => {
@@ -125,13 +138,20 @@ export default function TodayScreen() {
             ) : (
               <>
                 <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
-                {profile && canDress(rec.items) ? (
+                {profile && !dressFailed ? (
                   <>
-                    <OutfitDoll items={rec.items} profile={profile} width={200} />
+                    <DressedLook rec={rec} profile={profile} />
                     <ItemNames rec={rec} />
                   </>
                 ) : (
-                  <Outfit rec={rec} />
+                  <>
+                    <Outfit rec={rec} />
+                    {!!profile && !!dressFailed && (
+                      <Pressable onPress={() => dress(rec)} hitSlop={8}>
+                        <Text style={[font.caption, { textAlign: "center" }]}>{dressFailed} · 다시 입혀보기</Text>
+                      </Pressable>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -151,7 +171,19 @@ export default function TodayScreen() {
       )}
 
       <Modal visible={editingProfile} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingProfile(false)}>
-        <ProfileSetup initial={profile} onDone={() => setEditingProfile(false)} onClose={() => setEditingProfile(false)} />
+        <ProfileSetup
+          initial={profile}
+          onClose={() => setEditingProfile(false)}
+          onDone={() => {
+            setEditingProfile(false);
+            // 실루엣이 바뀌었으니 새 실루엣으로 다시 입힘
+            if (rec) {
+              const r = { ...rec, dressed: undefined };
+              setRec(r);
+              dress(r);
+            }
+          }}
+        />
       </Modal>
     </View>
   );
