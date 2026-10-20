@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { APPLE_LOGIN_ENABLED, signInWith, type Provider } from "../lib/auth";
 import { messageOf } from "../lib/errors";
+import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
 
 const MARK = require("../../assets/images/splash-icon.png");
@@ -22,6 +23,7 @@ export function SocialButtons() {
       await signInWith(provider);
     } catch (e) {
       setError(messageOf(e));
+      haptic("error");
     } finally {
       setBusy(null);
     }

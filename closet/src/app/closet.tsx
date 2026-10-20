@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
-import { backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, switchDisplay, type ClosetItem } from "../lib/closet";
+import { SymbolView } from "expo-symbols";
+import {
+  backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, switchDisplay, updateItem,
+  type ClosetItem, type ItemEdit,
+} from "../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
 import { messageOf } from "../lib/errors";
+import { confirm, toast, toastError } from "../lib/feedback";
+import { haptic } from "../lib/haptics";
+import { askPickPermission } from "../lib/permissions";
 import { BottomCTA, Button, Chip, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
 import { color, font, radius, space } from "../ui/theme";
@@ -18,7 +25,7 @@ export default function ClosetScreen() {
   const jobs = useUploadJobs();
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   const [selected, setSelected] = useState<ClosetItem | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   // 처음 불러온 뒤에 생긴 옷 = 방금 추가된 옷 (등장 애니메이션용)
   const known = useRef<Set<string> | null>(null);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -37,7 +44,7 @@ export default function ClosetScreen() {
           // 배경 지운 컷이 없는 옷은 기기에서 하나씩 채워 넣기
           backfillCutouts(list, (next) => setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev));
         })
-        .catch((e) => setNotice(messageOf(e))),
+        .catch((e) => toastError(messageOf(e))),
     [],
   );
 
@@ -53,21 +60,19 @@ export default function ClosetScreen() {
 
   const pending = jobs.filter((j) => j.status !== "done");
 
+  const refresh = async () => {
+    setRefreshing(true);
+    await reload();
+    setRefreshing(false);
+  };
+
   const pick = async (fromCamera: boolean) => {
-    setNotice(null);
     const left = (await remainingToday()) - pending.filter((j) => j.status !== "failed").length;
     if (left <= 0) {
-      setNotice("오늘은 더 추가할 수 없어요. 내일 다시 추가해주세요");
+      toast("오늘은 여기까지 추가할 수 있어요. 내일 또 넣어주세요", "info");
       return;
     }
-
-    const perm = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setNotice(fromCamera ? "설정에서 카메라 접근을 허용해주세요" : "설정에서 사진 접근을 허용해주세요");
-      return;
-    }
+    if (!(await askPickPermission(fromCamera ? "camera" : "photos"))) return;
 
     const res = fromCamera
       ? await ImagePicker.launchCameraAsync({ quality: 1 })
@@ -82,13 +87,40 @@ export default function ClosetScreen() {
     enqueue(res.assets.map((a) => a.uri));
   };
 
+  // 시트 위에 시트를 못 띄우므로: 상세를 닫고 → 확인 시트 → 취소하면 상세를 다시 열기
+  const remove = (item: ClosetItem) => {
+    setSelected(null);
+    setTimeout(async () => {
+      const ok = await confirm({
+        title: "옷장에서 뺄까요?",
+        message: `${item.tags.name_ko ?? item.color} 사진도 함께 지워져요.`,
+        confirmLabel: "빼기",
+        destructive: true,
+      });
+      if (!ok) {
+        setSelected(item);
+        return;
+      }
+      try {
+        await deleteItem(item);
+        setItems((prev) => prev?.filter((i) => i.id !== item.id) ?? prev);
+        toast("옷장에서 뺐어요");
+      } catch (e) {
+        toastError(messageOf(e));
+      }
+    }, 450);
+  };
+
   const empty = items !== null && items.length === 0 && pending.length === 0;
 
   return (
     <View style={s.screen}>
       <ScreenTitle title="옷장" subtitle={items ? `${items.length}벌` : " "} />
 
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
+      >
         {empty && (
           <Text style={[font.body, { color: color.grey600 }]}>
             {"아래 버튼으로 옷을 추가해보세요.\n바닥에 펼치거나 옷걸이에 걸어 찍으면 가장 잘 알아봐요"}
@@ -98,7 +130,6 @@ export default function ClosetScreen() {
         <Wardrobe items={items} onPress={setSelected} freshIds={freshIds} />
       </ScrollView>
 
-      {!!notice && <Text style={s.notice}>{notice}</Text>}
       <BottomCTA>
         <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
         <Button label="촬영하기" onPress={() => pick(true)} />
@@ -111,10 +142,7 @@ export default function ClosetScreen() {
           setSelected(next);
           setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev);
         }}
-        onDeleted={(id) => {
-          setSelected(null);
-          setItems((prev) => prev?.filter((i) => i.id !== id) ?? prev);
-        }}
+        onRemove={remove}
       />
     </View>
   );
@@ -130,10 +158,10 @@ function Uploads({ jobs }: { jobs: UploadJob[] }) {
               <RNImage source={{ uri: j.uri }} style={[s.img, { opacity: 0.35 }]} resizeMode="cover" />
             </View>
             <View style={s.failedActions}>
-              <Pressable onPress={() => retry(j.key)} hitSlop={8}>
+              <Pressable onPress={() => retry(j.key)} hitSlop={8} accessibilityRole="button" accessibilityLabel="이 사진 다시 시도">
                 <Text style={[font.caption, { color: color.text, fontWeight: "600" }]}>다시 시도</Text>
               </Pressable>
-              <Pressable onPress={() => dismiss(j.key)} hitSlop={8}>
+              <Pressable onPress={() => dismiss(j.key)} hitSlop={8} accessibilityRole="button" accessibilityLabel="이 사진 지우기">
                 <Text style={font.caption}>지우기</Text>
               </Pressable>
             </View>
@@ -150,92 +178,160 @@ function Uploads({ jobs }: { jobs: UploadJob[] }) {
   );
 }
 
+const CATEGORIES: { key: ClosetItem["category"]; label: string }[] = [
+  { key: "top", label: "상의" },
+  { key: "bottom", label: "하의" },
+  { key: "outer", label: "아우터" },
+  { key: "shoes", label: "신발" },
+  { key: "accessory", label: "액세서리" },
+];
+const WARMTH_SHORT = ["아주 얇음", "얇음", "보통", "도톰", "아주 두꺼움"];
+const FORMALITY_SHORT = ["아주 캐주얼", "캐주얼", "세미", "단정", "포멀"];
+
 function ItemSheet(p: {
   item: ClosetItem | null;
   onClose: () => void;
   onChanged: (item: ClosetItem) => void;
-  onDeleted: (id: string) => void;
+  onRemove: (item: ClosetItem) => void;
 }) {
+  return (
+    <Modal visible={!!p.item} animationType="slide" presentationStyle="pageSheet" onRequestClose={p.onClose}>
+      {/* 옷이 바뀌면 상태(편집 중·큰 이미지)를 새로 시작 */}
+      {p.item && <ItemDetail key={p.item.id} {...p} item={p.item} />}
+    </Modal>
+  );
+}
+
+function ItemDetail(p: {
+  item: ClosetItem;
+  onClose: () => void;
+  onChanged: (item: ClosetItem) => void;
+  onRemove: (item: ClosetItem) => void;
+}) {
+  const item = p.item;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState<{ key: string; uri: string; cacheKey: string } | null>(null);
-  const item = p.item;
+  const [draft, setDraft] = useState<ItemEdit | null>(null); // null = 보기, 값 = 고치는 중
 
   // 썸네일을 먼저 보여주고, 원본 크기 이미지가 오면 교체
-  const fullKey = item ? `${item.id}:${item.display}` : null;
+  const fullKey = `${item.id}:${item.display}`;
   useEffect(() => {
-    if (!item) return;
     let alive = true;
-    const key = fullKey!;
-    fullImage(item).then((f) => alive && f && setFull({ key, ...f }));
+    fullImage(item).then((f) => alive && f && setFull({ key: fullKey, ...f }));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullKey]);
 
-  const change = async (display: "product" | "original") => {
-    if (!item || item.display === display) return;
+  const run = async (work: () => Promise<ClosetItem>) => {
     setBusy(true);
     setError(null);
     try {
-      p.onChanged(await switchDisplay(item, display));
+      p.onChanged(await work());
+      return true;
     } catch (e) {
       setError(messageOf(e));
+      haptic("error");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const remove = () => {
-    if (!item) return;
-    Alert.alert("옷장에서 뺄까요?", item.tags.name_ko, [
-      { text: "취소", style: "cancel" },
-      {
-        text: "빼기",
-        style: "destructive",
-        onPress: async () => {
-          setBusy(true);
-          try {
-            await deleteItem(item);
-            p.onDeleted(item.id);
-          } catch (e) {
-            setError(messageOf(e));
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
-    ]);
+  const change = (display: "product" | "original") => {
+    if (item.display !== display) run(() => switchDisplay(item, display));
+  };
+
+  const startEdit = () => {
+    setError(null);
+    setDraft({ name: item.tags.name_ko ?? "", category: item.category, warmth: item.warmth, formality: item.formality });
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    if (await run(() => updateItem(item, draft))) {
+      haptic("success");
+      setDraft(null);
+    }
   };
 
   return (
-    <Modal visible={!!item} animationType="slide" presentationStyle="pageSheet" onRequestClose={p.onClose}>
-      {item && (
-        <View style={s.sheet}>
-          <View style={s.sheetBody}>
-            <View style={s.sheetImg}>
-              {item.imageUrl && (
-                <Image
-                  source={full?.key === fullKey ? full : { uri: item.imageUrl, cacheKey: item.imageKey }}
-                  placeholder={{ uri: item.imageUrl, cacheKey: item.imageKey }}
-                  cachePolicy="memory-disk"
-                  contentFit="contain"
-                  style={s.img}
-                />
-              )}
+    <View style={s.sheet}>
+      <ScrollView contentContainerStyle={s.sheetBody} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        <View style={[s.sheetImg, draft && s.sheetImgSmall]}>
+          {item.imageUrl && (
+            <Image
+              source={full?.key === fullKey ? full : { uri: item.imageUrl, cacheKey: item.imageKey }}
+              placeholder={{ uri: item.imageUrl, cacheKey: item.imageKey }}
+              cachePolicy="memory-disk"
+              contentFit="contain"
+              style={s.img}
+              accessibilityLabel={item.tags.name_ko ?? item.color}
+            />
+          )}
+        </View>
+
+        {draft ? (
+          <View style={{ gap: space.xl }}>
+            <Field label="이름">
+              <TextInput
+                value={draft.name}
+                onChangeText={(name) => setDraft({ ...draft, name })}
+                placeholder={item.color}
+                placeholderTextColor={color.grey500}
+                maxLength={30}
+                returnKeyType="done"
+                style={s.input}
+                accessibilityLabel="이름"
+              />
+            </Field>
+            <Field label="종류">
+              <Choices options={CATEGORIES} value={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
+            </Field>
+            <Field label="두께">
+              <Choices
+                options={WARMTH_SHORT.map((label, n) => ({ key: n + 1, label }))}
+                value={draft.warmth}
+                onChange={(warmth) => setDraft({ ...draft, warmth })}
+              />
+            </Field>
+            <Field label="분위기">
+              <Choices
+                options={FORMALITY_SHORT.map((label, n) => ({ key: n + 1, label }))}
+                value={draft.formality}
+                onChange={(formality) => setDraft({ ...draft, formality })}
+              />
+            </Field>
+          </View>
+        ) : (
+          <>
+            <View style={s.titleRow}>
+              <Text style={[font.heading, { flex: 1 }]}>{item.tags.name_ko ?? item.color}</Text>
+              <Pressable onPress={startEdit} hitSlop={10} style={s.editBtn} accessibilityRole="button" accessibilityLabel="옷 정보 고치기">
+                <SymbolView name="pencil" tintColor={color.grey600} size={14} />
+                <Text style={[font.caption, { color: color.grey600, fontWeight: "600" }]}>고치기</Text>
+              </Pressable>
             </View>
-            <Text style={font.heading}>{item.tags.name_ko ?? item.color}</Text>
             <View style={s.chips}>
+              <Chip label={CATEGORIES.find((c) => c.key === item.category)?.label ?? item.category} />
               <Chip label={item.color} />
               <Chip label={WARMTH[item.warmth] ?? `두께 ${item.warmth}`} />
               <Chip label={FORMALITY[item.formality] ?? `포멀 ${item.formality}`} />
             </View>
 
             {hasCleanPhoto(item) && (
-              <View style={s.segment}>
+              <View style={s.segment} accessibilityRole="tablist">
                 {(["product", "original"] as const).map((d) => (
-                  <Pressable key={d} style={[s.segmentItem, item.display === d && s.segmentOn]} onPress={() => change(d)} disabled={busy}>
+                  <Pressable
+                    key={d}
+                    style={[s.segmentItem, item.display === d && s.segmentOn]}
+                    onPress={() => change(d)}
+                    disabled={busy}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: item.display === d }}
+                  >
                     <Text style={[font.label, { fontSize: 14, color: item.display === d ? color.text : color.grey500 }]}>
                       {d === "product" ? "정리된 사진" : "원본"}
                     </Text>
@@ -243,16 +339,64 @@ function ItemSheet(p: {
                 ))}
               </View>
             )}
-            {!!error && <Text style={[font.caption, { color: color.danger }]}>{error}</Text>}
-          </View>
+          </>
+        )}
+        {/* 시트 위라 토스트가 가려져서 오류는 여기 */}
+        {!!error && <Text style={[font.caption, { color: color.danger }]}>{error}</Text>}
+      </ScrollView>
 
-          <BottomCTA>
-            <Button label="옷장에서 빼기" variant="secondary" onPress={remove} disabled={busy} />
+      <BottomCTA>
+        {draft ? (
+          <>
+            <Button label="취소" variant="secondary" onPress={() => setDraft(null)} disabled={busy} />
+            <Button label="저장" onPress={save} loading={busy} />
+          </>
+        ) : (
+          <>
+            <Button label="옷장에서 빼기" variant="secondary" onPress={() => p.onRemove(item)} disabled={busy} />
             <Button label="닫기" onPress={p.onClose} />
-          </BottomCTA>
-        </View>
-      )}
-    </Modal>
+          </>
+        )}
+      </BottomCTA>
+    </View>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View style={{ gap: space.sm }}>
+      <Text style={font.caption}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+/** 하나만 고르는 칩 묶음 */
+function Choices<T extends string | number>({ options, value, onChange }: {
+  options: { key: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <View style={s.choices} accessibilityRole="radiogroup">
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={String(o.key)}
+            onPress={() => {
+              haptic("selection");
+              onChange(o.key);
+            }}
+            style={[s.choice, on && s.choiceOn]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+          >
+            <Text style={[font.label, { fontSize: 14, color: on ? color.onPrimary : color.grey600 }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -265,10 +409,16 @@ const s = StyleSheet.create({
   img: { width: "100%", height: "100%" },
   failedThumb: { borderWidth: 1, borderColor: color.danger },
   failedActions: { flexDirection: "row", justifyContent: "space-between" },
-  notice: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
   sheet: { flex: 1, backgroundColor: color.bg },
-  sheetBody: { flex: 1, padding: space.xl, gap: space.lg },
+  sheetBody: { padding: space.xl, gap: space.lg },
   sheetImg: { width: "100%", aspectRatio: 1, borderRadius: radius.lg, backgroundColor: color.surface, overflow: "hidden" },
+  sheetImgSmall: { width: 120, alignSelf: "center" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  editBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },
+  input: { height: 52, borderRadius: radius.md, backgroundColor: color.grey50, paddingHorizontal: space.lg, fontSize: 17, color: color.text },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  choice: { paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: color.grey100 },
+  choiceOn: { backgroundColor: color.primary },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
   segment: { flexDirection: "row", padding: 4, borderRadius: radius.md, backgroundColor: color.grey100 },
   segmentItem: { flex: 1, alignItems: "center", paddingVertical: space.sm, borderRadius: radius.sm },

@@ -6,6 +6,7 @@ import {
   type BodySet, type Fit, type Profile, type Silhouette,
 } from "../lib/profile";
 import { messageOf } from "../lib/errors";
+import { haptic } from "../lib/haptics";
 import { BottomCTA, Button } from "./components";
 import { color, font, radius, space } from "./theme";
 
@@ -56,13 +57,13 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
     <View style={[s.screen, { paddingTop: top + space.md }]}>
       <View style={s.header}>
         {step > 0 ? (
-          <Pressable onPress={() => setStep(step - 1)} hitSlop={12}><Text style={font.label}>이전</Text></Pressable>
+          <Pressable onPress={() => setStep(step - 1)} hitSlop={12} accessibilityRole="button"><Text style={font.label}>이전</Text></Pressable>
         ) : <View />}
         <View style={s.dots}>
           {[0, 1, 2].map((n) => <View key={n} style={[s.dot, n === step && s.dotOn]} />)}
         </View>
         {onClose ? (
-          <Pressable onPress={onClose} hitSlop={12}><Text style={[font.label, { color: color.grey500 }]}>닫기</Text></Pressable>
+          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button"><Text style={[font.label, { color: color.grey500 }]}>닫기</Text></Pressable>
         ) : <View />}
       </View>
 
@@ -136,11 +137,18 @@ function Choice(p: { width: number; image: number | object; label: string; desc?
   const press = () => {
     lift.setValue(1);
     Animated.spring(lift, { toValue: 0, useNativeDriver: true, stiffness: 200, damping: 10 }).start();
+    haptic("selection");
     p.onPress();
   };
   const scale = lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] });
   return (
-    <Pressable onPress={press} style={{ width: p.width }}>
+    <Pressable
+      onPress={press}
+      style={{ width: p.width }}
+      accessibilityRole="radio"
+      accessibilityLabel={p.desc ? `${p.label}, ${p.desc}` : p.label}
+      accessibilityState={{ selected: p.selected }}
+    >
       <Animated.View style={[s.card, p.selected && s.cardOn, { transform: [{ scale }] }]}>
         <Image
           source={p.image as never}
@@ -158,7 +166,15 @@ function Choice(p: { width: number; image: number | object; label: string; desc?
 
 function Pill(p: { label: string; selected: boolean; onPress: () => void; grow?: boolean }) {
   return (
-    <Pressable onPress={p.onPress} style={[s.pill, p.selected && s.pillOn, p.grow && { flex: 1 }]}>
+    <Pressable
+      onPress={() => {
+        haptic("selection");
+        p.onPress();
+      }}
+      style={[s.pill, p.selected && s.pillOn, p.grow && { flex: 1 }]}
+      accessibilityRole="button"
+      accessibilityState={{ selected: p.selected }}
+    >
       <Text style={[font.label, { fontSize: 14, textAlign: "center", color: p.selected ? color.onPrimary : color.grey800 }]}>
         {p.label}
       </Text>

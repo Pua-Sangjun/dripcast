@@ -4,6 +4,7 @@ import * as Calendar from "expo-calendar/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
+import { askContextPermissions } from "./permissions";
 
 export type RecItem = {
   id: string;
@@ -29,8 +30,7 @@ export type Recommendation = {
 // 위치 권한 거부 시 서울(옥수동 근처) 기본값
 const FALLBACK = { lat: 37.5403, lon: 127.0185 };
 
-async function getCoords() {
-  const { granted } = await Location.requestForegroundPermissionsAsync();
+async function getCoords(granted: boolean) {
   if (!granted) return FALLBACK;
   try {
     const pos = await Location.getLastKnownPositionAsync() ?? await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low });
@@ -42,8 +42,7 @@ async function getCoords() {
 }
 
 /** 오늘 기기 캘린더 일정 제목들 (권한 없으면 빈 배열) */
-async function getTodayEventTitles(): Promise<string[]> {
-  const { granted } = await Calendar.requestCalendarPermissionsAsync();
+async function getTodayEventTitles(granted: boolean): Promise<string[]> {
   if (!granted) return [];
   const cals = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
   const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -52,13 +51,15 @@ async function getTodayEventTitles(): Promise<string[]> {
   return events.map((e) => e.title).filter(Boolean);
 }
 
-export async function fetchRecommendation(previousItemIds: string[] = []): Promise<Recommendation> {
-  const [coords, events] = await Promise.all([getCoords(), getTodayEventTitles()]);
+/** save=false: 미리 받아두기용 (보여줄 때 saveTodayRec) */
+export async function fetchRecommendation(previousItemIds: string[] = [], { save = true } = {}): Promise<Recommendation> {
+  const perm = await askContextPermissions();
+  const [coords, events] = await Promise.all([getCoords(perm.location), getTodayEventTitles(perm.calendar).catch(() => [])]);
   const { data, error } = await supabase.functions.invoke<Recommendation>("recommend-outfit", {
     body: { ...coords, events, previousItemIds },
   });
   if (error) throw await toAppError(error);
-  await saveTodayRec(data!, false);
+  if (save) await saveTodayRec(data!, false);
   return data!;
 }
 

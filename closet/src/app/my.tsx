@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
-import { Alert, Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { deleteAccount, loadAccount, loadStats, updateNickname, type Account, type Stats } from "../lib/account";
 import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
+import { confirm, prompt, toast, toastError } from "../lib/feedback";
 import { FITS, SILHOUETTES, silhouetteImage, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { ScreenTitle, Skeleton } from "../ui/components";
@@ -18,39 +19,62 @@ export default function MyScreen() {
   const [account, setAccount] = useState<Account | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [editingSilhouette, setEditingSilhouette] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  const reload = useCallback(() => {
-    loadAccount().then(setAccount).catch((e) => setNotice(messageOf(e)));
-    loadStats().then(setStats).catch(() => {});
-  }, []);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const reload = useCallback(
+    () =>
+      Promise.all([
+        loadAccount().then(setAccount).catch((e) => toastError(messageOf(e))),
+        loadStats().then(setStats).catch(() => {}),
+      ]),
+    [],
+  );
   useFocusEffect(useCallback(() => { reload(); }, [reload]));
 
-  const editNickname = () =>
-    Alert.prompt("닉네임", "1~20자로 적어주세요", [
-      { text: "취소", style: "cancel" },
-      {
-        text: "저장",
-        onPress: (value?: string) =>
-          updateNickname(value ?? "").then(reload).catch((e) => setNotice(messageOf(e))),
-      },
-    ], "plain-text", account?.nickname ?? "");
+  const refresh = async () => {
+    setRefreshing(true);
+    await reload();
+    setRefreshing(false);
+  };
 
-  const logout = () =>
-    Alert.alert("로그아웃할까요?", "다시 로그인하면 옷장이 그대로 돌아와요.", [
-      { text: "취소", style: "cancel" },
-      { text: "로그아웃", style: "destructive", onPress: () => signOut().catch((e) => setNotice(messageOf(e))) },
-    ]);
+  const editNickname = async () => {
+    const value = await prompt({
+      title: "닉네임",
+      message: "1~20자로 적어주세요",
+      initial: account?.nickname ?? "",
+      placeholder: "닉네임",
+      maxLength: 20,
+      confirmLabel: "저장",
+    });
+    if (value === null || value === account?.nickname) return;
+    try {
+      await updateNickname(value);
+      reload();
+      toast("닉네임을 바꿨어요");
+    } catch (e) {
+      toastError(messageOf(e));
+    }
+  };
 
-  const withdraw = () =>
-    Alert.alert(
-      "정말 탈퇴할까요?",
-      "옷장의 옷 사진과 착용 기록이 모두 지워지고, 되돌릴 수 없어요.",
-      [
-        { text: "취소", style: "cancel" },
-        { text: "탈퇴하기", style: "destructive", onPress: () => deleteAccount().catch((e) => setNotice(messageOf(e))) },
-      ],
-    );
+  const logout = async () => {
+    const ok = await confirm({
+      title: "로그아웃할까요?",
+      message: "다시 로그인하면 옷장이 그대로 돌아와요.",
+      confirmLabel: "로그아웃",
+    });
+    if (ok) signOut().catch((e) => toastError(messageOf(e)));
+  };
+
+  const withdraw = async () => {
+    const ok = await confirm({
+      title: "정말 탈퇴할까요?",
+      message: "옷장의 옷 사진과 착용 기록이 모두 지워지고, 되돌릴 수 없어요.",
+      confirmLabel: "탈퇴하기",
+      destructive: true,
+    });
+    if (ok) deleteAccount().catch((e) => toastError(messageOf(e)));
+  };
 
   const silhouetteName = profile
     ? SILHOUETTES.find((s) => s.key === profile.silhouette)?.name ?? "잘 모르겠어요"
@@ -60,7 +84,10 @@ export default function MyScreen() {
   return (
     <View style={s.screen}>
       <ScreenTitle title="마이" />
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
+      >
         {/* 프로필 카드 */}
         <View style={s.card}>
           {account === null ? (
@@ -72,7 +99,7 @@ export default function MyScreen() {
               </View>
             </View>
           ) : (
-            <Pressable style={s.profileRow} onPress={editNickname}>
+            <Pressable style={s.profileRow} onPress={editNickname} accessibilityRole="button" accessibilityLabel={`${account.nickname ?? "이름 없음"}, 닉네임 바꾸기`}>
               {account.avatarUrl ? (
                 <Image source={{ uri: account.avatarUrl }} style={s.avatar} cachePolicy="memory-disk" />
               ) : (
@@ -113,11 +140,17 @@ export default function MyScreen() {
           <Row label="회원 탈퇴" onPress={withdraw} muted />
         </Section>
 
-        {!!notice && <Text style={[font.caption, { color: color.danger, textAlign: "center" }]}>{notice}</Text>}
       </ScrollView>
 
       <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingSilhouette(false)}>
-        <ProfileSetup initial={profile} onDone={() => setEditingSilhouette(false)} onClose={() => setEditingSilhouette(false)} />
+        <ProfileSetup
+          initial={profile}
+          onDone={() => {
+            setEditingSilhouette(false);
+            toast("내 실루엣을 바꿨어요");
+          }}
+          onClose={() => setEditingSilhouette(false)}
+        />
       </Modal>
     </View>
   );
@@ -125,7 +158,7 @@ export default function MyScreen() {
 
 function Stat({ label, value }: { label: string; value: string | null }) {
   return (
-    <View style={s.stat}>
+    <View style={s.stat} accessible accessibilityLabel={value ? `${label} ${value}` : label}>
       <Text style={font.caption}>{label}</Text>
       {value === null ? <Skeleton style={{ width: 48, height: 22 }} /> : <Text style={font.heading}>{value}</Text>}
     </View>
@@ -143,7 +176,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function Row({ label, value, onPress, muted }: { label: string; value?: string; onPress: () => void; muted?: boolean }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.row, pressed && { backgroundColor: color.grey100 }]}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [s.row, pressed && { backgroundColor: color.grey100 }]}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${label}, ${value}` : label}
+    >
       <Text style={[font.label, { flex: 1, fontWeight: "500", color: muted ? color.grey500 : color.text }]}>{label}</Text>
       {!!value && <Text style={[font.label, { fontWeight: "500", color: color.grey500 }]} numberOfLines={1}>{value}</Text>}
       <SymbolView name="chevron.right" tintColor={color.grey400} size={13} />

@@ -8,8 +8,8 @@ export const color = {
   grey100: "#EFEFF1",
   grey200: "#E3E3E6",
   grey400: "#A9A9B0",
-  grey500: "#8A8A93",
-  grey600: "#6A6A73",
+  grey500: "#71717A", // 흰 배경 위 글자 대비 4.5:1 이상
+  grey600: "#52525B",
   grey800: "#2E2E33",
   text: "#18181B",
   primary: "#18181B",

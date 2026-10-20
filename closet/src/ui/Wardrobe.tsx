@@ -87,7 +87,7 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
   };
 
   return (
-    <Pressable onPress={press} disabled={!item}>
+    <Pressable onPress={press} disabled={!item} accessibilityRole="button" accessibilityLabel={item ? itemLabel(item) : undefined} accessible={!!item}>
       <Animated.View style={[s.hanging, { opacity, transform: [{ translateY }, { rotate }] }]}>
         <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
         {item ? (
@@ -99,6 +99,8 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
     </Pressable>
   );
 }
+
+const itemLabel = (i: ClosetItem) => `${i.tags.name_ko ?? i.color}, 자세히 보기`;
 
 /** 빈 봉: 빈 옷걸이 하나가 천천히 흔들림 */
 function EmptyRail() {
@@ -120,7 +122,7 @@ function EmptyRail() {
       <Animated.View style={[s.hanging, { transform: [{ rotate }] }]}>
         <SymbolView name="hanger" tintColor={color.grey200} size={HANGER} style={s.hanger} />
       </Animated.View>
-      <Text style={[font.caption, s.emptyRailText, { color: color.grey400 }]}>아직 없어요</Text>
+      <Text style={[font.caption, s.emptyRailText, { color: color.grey500 }]}>아직 없어요</Text>
     </View>
   );
 }
@@ -138,7 +140,7 @@ function Shelf({ label, items, onPress, small, freshIds }: { label: string; item
             data={items}
             keyExtractor={(i) => i.id}
             renderItem={({ item }) => (
-              <Pressable onPress={() => onPress(item)}>
+              <Pressable onPress={() => onPress(item)} accessibilityRole="button" accessibilityLabel={itemLabel(item)}>
                 <Pop fresh={freshIds?.has(item.id)}>
                   <Garment item={item} height={size} width={size} />
                 </Pop>
@@ -211,7 +213,7 @@ const s = StyleSheet.create({
   emptyRailText: { marginTop: 18 },
   shelf: { borderRadius: radius.md, backgroundColor: color.grey50, overflow: "visible" },
   shelfRow: { padding: space.md, gap: space.md },
-  emptyShelf: { padding: space.lg, color: color.grey400 },
+  emptyShelf: { padding: space.lg, color: color.grey500 },
   cutoutShadow: { shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 4 } },
   photoCard: { borderRadius: radius.sm, overflow: "hidden", backgroundColor: color.surface },
 });

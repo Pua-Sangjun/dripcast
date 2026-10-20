@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
-import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, type Recommendation } from "../lib/recommend";
+import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
 import { shownPath } from "../lib/closet";
+import { toast, toastError } from "../lib/feedback";
+import { haptic } from "../lib/haptics";
 import { silhouetteImage, useProfile } from "../lib/profile";
 import { DressedLook } from "../ui/DressedLook";
 import { ProfileSetup } from "../ui/ProfileSetup";
@@ -22,7 +24,6 @@ export default function TodayScreen() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [busy, setBusy] = useState<"next" | null>(null);
   const [error, setError] = useState<{ code: AppErrorCode; message: string } | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const profile = useProfile();
   const [editingProfile, setEditingProfile] = useState(false);
   const [dressFailed, setDressFailed] = useState<string | null>(null);
@@ -37,20 +38,33 @@ export default function TodayScreen() {
       .catch((e) => setDressFailed(messageOf(e)));
   }, [hasProfile]);
 
-  const fetchNew = useCallback(async (prev: string[] = []) => {
-    setActionError(null);
-    try {
-      const r = await fetchRecommendation(prev);
-      setRec(r);
-      setWorn(false);
-      setError(null);
-      dress(r);
-    } catch (e) {
-      // 이미 보여주던 추천이 있으면 화면은 유지하고 안내만
-      if (prev.length) setActionError(messageOf(e));
-      else setError({ code: codeOf(e), message: messageOf(e) });
-    }
+  const show = useCallback((r: Recommendation) => {
+    setRec(r);
+    setWorn(false);
+    setError(null);
+    dress(r);
   }, [dress]);
+
+  const fetchNew = useCallback(async () => {
+    try {
+      show(await fetchRecommendation());
+    } catch (e) {
+      setError({ code: codeOf(e), message: messageOf(e) });
+    }
+  }, [show]);
+
+  // "다른 거"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디(입힌 그림까지)를 미리 받아둠
+  const ahead = useRef<{ after: string; next: Promise<Recommendation> } | null>(null);
+  const prefetch = (cur: Recommendation) => {
+    const next = fetchRecommendation(cur.outfit.item_ids, { save: false }).then(async (r) => {
+      if (!hasProfile) return r;
+      const dressed = await dressOutfit(r).catch(() => r);
+      if (dressed.dressed) Image.prefetch(dressed.dressed.url).catch(() => {});
+      return dressed;
+    });
+    next.catch(() => {});
+    ahead.current = { after: cur.outfit.id, next };
+  };
 
   // 첫 진입: 오늘 받은 추천이 있으면 즉시 표시, 없으면 새로 받기
   useEffect(() => {
@@ -75,8 +89,19 @@ export default function TodayScreen() {
 
   const onNext = async () => {
     if (!rec) return;
+    haptic("light");
     setBusy("next");
-    await fetchNew(rec.outfit.item_ids);
+    const ready = ahead.current?.after === rec.outfit.id ? ahead.current.next : null;
+    ahead.current = null;
+    try {
+      const r = await (ready ?? Promise.reject()).catch(() => fetchRecommendation(rec.outfit.item_ids, { save: false }));
+      await saveTodayRec(r, false);
+      show(r);
+      prefetch(r);
+    } catch (e) {
+      // 보여주던 추천은 그대로 두고 안내만
+      toastError(messageOf(e));
+    }
     setBusy(null);
   };
 
@@ -84,12 +109,12 @@ export default function TodayScreen() {
   const onWorn = async () => {
     if (!rec) return;
     setWorn(true);
-    setActionError(null);
     try {
       await markWorn(rec);
+      toast("오늘 입은 옷으로 기록했어요");
     } catch (e) {
       setWorn(false);
-      setActionError(messageOf(e));
+      toastError(messageOf(e));
     }
   };
 
@@ -106,7 +131,7 @@ export default function TodayScreen() {
         title="오늘의 추천"
         right={profile && (
           // 내 실루엣 — 눌러서 언제든 변경
-          <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={s.me}>
+          <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={s.me} accessibilityRole="button" accessibilityLabel="내 실루엣 바꾸기">
             <RNImage source={silhouetteImage(profile.body_set, profile.silhouette)} style={s.meImg} resizeMode="cover" />
           </Pressable>
         )}
@@ -147,7 +172,7 @@ export default function TodayScreen() {
                   <>
                     <Outfit rec={rec} />
                     {!!profile && !!dressFailed && (
-                      <Pressable onPress={() => dress(rec)} hitSlop={8}>
+                      <Pressable onPress={() => dress(rec)} hitSlop={8} accessibilityRole="button">
                         <Text style={[font.caption, { textAlign: "center" }]}>{dressFailed} · 다시 입혀보기</Text>
                       </Pressable>
                     )}
@@ -162,7 +187,6 @@ export default function TodayScreen() {
             )}
           </ScrollView>
 
-          {!!actionError && <Text style={s.actionError}>{actionError}</Text>}
           <BottomCTA>
             <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
             <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
@@ -176,6 +200,8 @@ export default function TodayScreen() {
           onClose={() => setEditingProfile(false)}
           onDone={() => {
             setEditingProfile(false);
+            toast("내 실루엣을 바꿨어요");
+            ahead.current = null; // 미리 받아둔 건 예전 실루엣으로 입힌 그림
             // 실루엣이 바뀌었으니 새 실루엣으로 다시 입힘
             if (rec) {
               const r = { ...rec, dressed: undefined };
@@ -282,5 +308,4 @@ const s = StyleSheet.create({
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
   meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
   noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
-  actionError: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
 });

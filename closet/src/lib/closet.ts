@@ -92,6 +92,18 @@ export async function switchDisplay(item: ClosetItem, display: "product" | "orig
   return withListImage({ ...item, display });
 }
 
+export type ItemEdit = Pick<ClosetItem, "category" | "warmth" | "formality"> & { name: string };
+
+/** 옷 정보 고치기 (AI가 잘못 알아본 경우) */
+export async function updateItem(item: ClosetItem, edit: ItemEdit): Promise<ClosetItem> {
+  const name = edit.name.trim();
+  const tags = { ...item.tags, name_ko: name || item.tags.name_ko };
+  const patch = { category: edit.category, warmth: edit.warmth, formality: edit.formality, tags };
+  const { error } = await supabase.from("items").update(patch).eq("id", item.id);
+  if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
+  return { ...item, ...patch };
+}
+
 async function withListImage(item: ClosetItem): Promise<ClosetItem> {
   const key = listPath(item);
   const [url] = await sign([key]);

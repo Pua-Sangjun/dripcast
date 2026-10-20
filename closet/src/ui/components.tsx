@@ -10,7 +10,9 @@ export function Button(p: {
   variant?: "primary" | "secondary";
   disabled?: boolean;
   loading?: boolean;
+  destructive?: boolean; // 되돌릴 수 없는 동작 (빨간 버튼)
   style?: ViewStyle;
+  accessibilityLabel?: string;
 }) {
   const [scale] = useState(() => new Animated.Value(1));
   const to = (v: number) => Animated.spring(scale, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 0 }).start();
@@ -24,9 +26,12 @@ export function Button(p: {
       onPressOut={() => to(1)}
       disabled={inactive}
       style={[{ flex: 1 }, p.style]}
+      accessibilityRole="button"
+      accessibilityLabel={p.accessibilityLabel ?? p.label}
+      accessibilityState={{ disabled: !!p.disabled, busy: !!p.loading }}
     >
       <Animated.View
-        style={[s.btn, primary ? s.btnPrimary : s.btnSecondary, p.disabled && { opacity: 0.4 }, { transform: [{ scale }] }]}
+        style={[s.btn, primary ? s.btnPrimary : s.btnSecondary, p.destructive && s.btnDanger, p.disabled && { opacity: 0.4 }, { transform: [{ scale }] }]}
       >
         {p.loading
           ? <ActivityIndicator color={primary ? color.onPrimary : color.text} />
@@ -93,6 +98,7 @@ const s = StyleSheet.create({
   btn: { height: 56, borderRadius: radius.md, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg },
   btnPrimary: { backgroundColor: color.primary },
   btnSecondary: { backgroundColor: color.grey100 },
+  btnDanger: { backgroundColor: color.danger },
   cta: { flexDirection: "row", gap: space.sm, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, backgroundColor: color.bg },
   notice: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm, paddingHorizontal: space.xxl },
   chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey50 },

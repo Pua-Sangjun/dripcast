@@ -9,6 +9,7 @@ import { LoginScreen } from "../ui/Login";
 import { loadProfile, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { SplashOverlay } from "../ui/SplashOverlay";
+import { FeedbackHost } from "../ui/FeedbackHost";
 import { color } from "../ui/theme";
 
 // 로그인·프로필 확인이 끝날 때까지 네이티브 스플래시 유지 → 이후 SplashOverlay가 이어받음
@@ -55,6 +56,7 @@ export default function RootLayout() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {renderContent()}
+      <FeedbackHost />
       {showSplash && <SplashOverlay ready={ready} onDone={hideSplash} />}
     </View>
   );
@@ -71,7 +73,7 @@ export default function RootLayout() {
         screenOptions={{
           headerShown: false, // 화면마다 큰 타이틀을 직접 그림
           tabBarActiveTintColor: color.text,
-          tabBarInactiveTintColor: color.grey400,
+          tabBarInactiveTintColor: color.grey500,
           tabBarStyle: { borderTopColor: color.grey100, backgroundColor: color.bg },
           tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
         }}
