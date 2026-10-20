@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Alert, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Image as ExpoImage } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import { APPLE_LOGIN_ENABLED, signInWith, switchToExisting, type Provider } from "../lib/auth";
 import { messageOf } from "../lib/errors";
@@ -93,22 +92,13 @@ function LoginButton({ provider, busy, onPress }: { provider: Provider; busy: Pr
   );
 }
 
-// 봉에 걸린 내 옷 (데모: 배경을 지운 실제 옷 사진)
-const DEMO = [
-  require("../../assets/onboarding/jacket.png"),
-  require("../../assets/onboarding/sweatshirt.png"),
-  require("../../assets/onboarding/jeans.png"),
-];
-
 /** 처음 실행·로그아웃 후 로그인 화면 (건너뛸 수 있음) */
 export function LoginScreen({ onDone }: { onDone: () => void }) {
   const { top, bottom } = useSafeAreaInsets();
   return (
     <View style={[s.screen, { paddingTop: top + space.md, paddingBottom: bottom + space.md }]}>
-      <View style={s.brand}>
-        <Image source={MARK} style={s.brandMark} />
-        <Text style={s.brandName}>dripcast</Text>
-      </View>
+      {/* 로고는 봉 가운데 옷걸이로 보여주니 위쪽은 이름만 */}
+      <Text style={s.brandName}>dripcast</Text>
 
       <Rack />
 
@@ -127,7 +117,15 @@ export function LoginScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** 옷걸이 봉: 옷이 하나씩 미끄러져 들어와 걸리고 살랑 흔들림 (처음 한 번, 동작 줄이기 설정이면 정지) */
+// 봉에 걸린 빈 옷걸이 3개 — 가운데는 구름 옷걸이 로고. 고리 위치(위에서부터 비율)에 맞춰 봉에 걸림
+const HANGERS = [
+  { kind: "plain", size: 64, hook: 0.14 },
+  { kind: "logo", size: 104, hook: 0.15 },
+  { kind: "plain", size: 64, hook: 0.14 },
+] as const;
+const ROD_Y = 24; // 봉의 위치 (봉 묶음 기준)
+
+/** 빈 옷걸이 봉: 옷걸이들이 서로 다른 박자로 살랑살랑 (동작 줄이기 설정이면 정지) */
 function Rack() {
   const [still, setStill] = useState(false);
   useEffect(() => {
@@ -135,58 +133,61 @@ function Rack() {
   }, []);
   return (
     <View style={s.rack}>
-      <View style={s.rod} />
-      <View style={s.hangers}>
-        {DEMO.map((src, n) => <HangingDemo key={n} source={src} index={n} still={still} />)}
+      <View style={s.rackInner}>
+        <View style={s.rod} />
+        <View style={s.hangers}>
+          {HANGERS.map((h, n) => <SwayingHanger key={n} {...h} index={n} still={still} />)}
+        </View>
       </View>
     </View>
   );
 }
 
-function HangingDemo({ source, index, still }: { source: number; index: number; still: boolean }) {
-  const [slide] = useState(() => new Animated.Value(still ? 0 : 1));
-  const [swing] = useState(() => new Animated.Value(0));
+function SwayingHanger({ kind, size, hook, index, still }: { kind: "plain" | "logo"; size: number; hook: number; index: number; still: boolean }) {
+  const [sway] = useState(() => new Animated.Value(0));
   useEffect(() => {
-    if (still) {
-      slide.setValue(0);
-      return;
-    }
-    Animated.sequence([
-      Animated.delay(150 + index * 140),
-      Animated.timing(slide, { toValue: 0, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-    ]).start();
-    // 멈추는 순간의 반동으로 흔들림
-    Animated.sequence([
-      Animated.delay(150 + index * 140 + 380),
-      Animated.timing(swing, { toValue: 1, duration: 120, useNativeDriver: true }),
-      Animated.spring(swing, { toValue: 0, useNativeDriver: true, stiffness: 120, damping: 4 }),
-    ]).start();
-  }, [slide, swing, index, still]);
+    if (still) return;
+    const half = 1600 + index * 250; // 박자를 조금씩 다르게
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(sway, { toValue: 1, duration: half, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(sway, { toValue: -1, duration: half * 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(sway, { toValue: 0, duration: half, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    const t = setTimeout(() => loop.start(), index * 300);
+    return () => {
+      clearTimeout(t);
+      loop.stop();
+    };
+  }, [sway, index, still]);
 
-  const translateX = slide.interpolate({ inputRange: [0, 1], outputRange: [0, 420] });
-  const rotate = swing.interpolate({ inputRange: [-1, 1], outputRange: ["8deg", "-8deg"] });
+  const amp = kind === "logo" ? 4 : 6;
+  const rotate = sway.interpolate({ inputRange: [-1, 1], outputRange: [`-${amp}deg`, `${amp}deg`] });
+  const hookTop = size * hook;
   return (
-    <Animated.View style={[s.hanging, { transform: [{ translateX }, { rotate }] }]}>
-      <SymbolView name="hanger" tintColor={color.grey400} size={34} style={s.hangerIcon} />
-      {/* 칸 위쪽에 붙여서 옷걸이에 걸린 것처럼 (가로로 넓은 사진도 위가 비지 않게) */}
-      <ExpoImage source={source} style={s.garment} contentFit="contain" contentPosition="top" />
+    <Animated.View
+      style={{
+        width: size,
+        height: size,
+        marginTop: ROD_Y - hookTop + 1, // 고리 끝이 봉에 걸리게
+        transformOrigin: `50% ${hook * 100}%`, // 고리를 축으로 흔들림
+        transform: [{ rotate }],
+      }}
+    >
+      {kind === "logo"
+        ? <Image source={MARK} style={{ width: size, height: size }} />
+        : <SymbolView name="hanger" tintColor={color.grey400} size={size} style={{ width: size, height: size }} />}
     </Animated.View>
   );
 }
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg, paddingHorizontal: space.xl },
-  brand: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  brandMark: { width: 28, height: 28 },
   brandName: { fontSize: 18, fontWeight: "700", letterSpacing: -0.5, color: color.text },
 
-  rack: { flex: 1, justifyContent: "center", marginHorizontal: -space.xl, overflow: "hidden" },
-  // 봉 높이 = 걸린 옷 묶음의 위쪽 끝(가운데 기준 -89) + 옷걸이 고리 위치(+5) → 고리가 봉에 걸리게
-  rod: { position: "absolute", left: 0, right: 0, top: "50%", marginTop: -86, height: 4, borderRadius: 2, backgroundColor: color.grey200 },
-  hangers: { flexDirection: "row", justifyContent: "center", gap: space.sm },
-  hanging: { alignItems: "center", transformOrigin: "50% 0%" },
-  hangerIcon: { width: 34, height: 34, marginBottom: -10 },
-  garment: { width: 112, height: 152 },
+  rack: { flex: 1, justifyContent: "center", marginHorizontal: -space.xl },
+  rackInner: { height: 160 },
+  rod: { position: "absolute", left: 0, right: 0, top: ROD_Y - 2, height: 4, borderRadius: 2, backgroundColor: color.grey200 },
+  hangers: { flexDirection: "row", justifyContent: "center", alignItems: "flex-start", gap: space.xxl },
 
   copy: { gap: space.sm, marginBottom: space.xxl },
   title: { fontSize: 30, fontWeight: "800", letterSpacing: -1, color: color.text },
