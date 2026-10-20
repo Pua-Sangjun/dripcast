@@ -3,7 +3,10 @@ import { StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router/tabs";
 import { SymbolView } from "expo-symbols";
 import * as SplashScreen from "expo-splash-screen";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "../lib/supabase";
+import { isAnonymous } from "../lib/auth";
+import { LoginScreen } from "../ui/Login";
 import { loadProfile, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { SplashOverlay } from "../ui/SplashOverlay";
@@ -12,6 +15,14 @@ import { color } from "../ui/theme";
 
 // 로그인·프로필 확인이 끝날 때까지 네이티브 스플래시 유지 → 이후 SplashOverlay가 이어받음
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const LOGIN_SKIPPED = "loginSkipped";
+
+/** 처음 실행 때 로그인 화면을 보여줄지: 아직 익명이고, "나중에 할게요"를 누른 적 없으면 */
+async function shouldAskLogin() {
+  if (!(await isAnonymous())) return false;
+  return (await AsyncStorage.getItem(LOGIN_SKIPPED).catch(() => null)) !== "1";
+}
 
 /** 세션이 없으면 익명 로그인 (세션은 AsyncStorage에 유지됨) */
 async function ensureSession() {
@@ -25,15 +36,37 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const profile = useProfile(); // undefined = 확인 중/실패, null = 아직 없음 → 처음 시작 화면
+  const [askLogin, setAskLogin] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
 
   const signIn = () =>
     ensureSession()
-      // 프로필을 못 불러와도 앱은 막지 않음 (처음 시작 화면만 건너뜀)
-      .then(() => loadProfile().catch(() => null))
+      .then(async () => {
+        setAskLogin(await shouldAskLogin());
+        // 프로필을 못 불러와도 앱은 막지 않음 (처음 시작 화면만 건너뜀)
+        await loadProfile().catch(() => null);
+      })
       .then(() => setReady(true))
       .catch((e: any) => setError(e.message ?? String(e)));
 
   useEffect(() => { signIn(); }, []);
+
+  // 계정이 바뀌면(로그인·다른 계정 전환·로그아웃) 프로필을 다시 불러오고 화면을 새로 그림
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const id = session?.user.id ?? null;
+      setUserId((prev) => {
+        if (prev && id && prev !== id) loadProfile().catch(() => null);
+        return id;
+      });
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const finishLogin = () => {
+    AsyncStorage.setItem(LOGIN_SKIPPED, "1").catch(() => {});
+    setAskLogin(false);
+  };
 
   const retry = () => {
     setError(null);
@@ -65,10 +98,12 @@ export default function RootLayout() {
       );
     }
 
+    if (askLogin) return <LoginScreen onDone={finishLogin} />;
     if (profile === null) return <ProfileSetup onDone={() => {}} />;
 
     return (
       <Tabs
+        key={userId ?? "anon"} // 계정이 바뀌면 탭 화면 상태(오늘의 추천·옷장)를 새로 시작
         screenOptions={{
           headerShown: false, // 화면마다 큰 타이틀을 직접 그림
           tabBarActiveTintColor: color.text,

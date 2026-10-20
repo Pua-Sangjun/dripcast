@@ -1,0 +1,125 @@
+// 소셜 로그인 (카카오·Google: Supabase 웹 로그인 창 / Apple: iOS 기본 창)
+// 익명으로 쓰던 계정에 소셜 계정을 "연결"해서 옷장·기록을 그대로 유지한다.
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
+import * as AppleAuthentication from "expo-apple-authentication";
+import { supabase } from "./supabase";
+import { AppError } from "./errors";
+
+export type Provider = "kakao" | "google" | "apple";
+
+// Apple 로그인은 유료 Apple Developer 계정 + app.json의 expo-apple-authentication 플러그인이 있어야 동작
+export const APPLE_LOGIN_ENABLED = false;
+
+// Supabase 대시보드 Auth → URL Configuration의 Redirect URLs에 closet://** 등록 필요
+const redirectTo = Linking.createURL("auth-callback");
+
+export type SignInResult =
+  | { status: "linked" }            // 익명 계정에 연결됨 (데이터 유지)
+  | { status: "signed_in" }         // 기존 계정으로 로그인됨
+  | { status: "already_exists" }    // 이 소셜 계정은 이미 다른 계정에 연결돼 있음 → 사용자 확인 필요
+  | { status: "cancelled" };
+
+/** 로그인 창에서 돌아온 주소의 #access_token=… 또는 ?error_code=… 읽기 */
+function parseCallback(url: string) {
+  const params = new URLSearchParams();
+  const [, query = ""] = url.split("?");
+  const [q, hash = ""] = query.split("#");
+  for (const part of [q, hash, url.split("#")[1] ?? ""]) {
+    new URLSearchParams(part).forEach((v, k) => params.set(k, v));
+  }
+  return params;
+}
+
+async function openAndFinish(authUrl: string): Promise<"ok" | "already_exists" | "cancelled"> {
+  const res = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
+  if (res.type !== "success") return "cancelled";
+
+  const p = parseCallback(res.url);
+  const code = p.get("error_code");
+  if (code === "identity_already_exists") return "already_exists";
+  if (code || p.get("error")) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+
+  const access_token = p.get("access_token");
+  const refresh_token = p.get("refresh_token");
+  if (!access_token || !refresh_token) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+  const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+  if (error) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+  return "ok";
+}
+
+/** 지금 계정이 익명(아직 로그인 안 함)인지 */
+export async function isAnonymous() {
+  const { data: { session } } = await supabase.auth.getSession();
+  return !session || session.user.is_anonymous === true;
+}
+
+/**
+ * 소셜 로그인.
+ * - 익명 사용자면 지금 계정에 연결 (옷장 유지)
+ * - 이미 다른 계정에 연결된 소셜 계정이면 "already_exists" → 화면에서 확인 후 switchToExisting 호출
+ */
+export async function signInWith(provider: Provider): Promise<SignInResult> {
+  if (provider === "apple") return signInWithApple();
+
+  const anonymous = await isAnonymous();
+  const { data, error } = anonymous
+    ? await supabase.auth.linkIdentity({ provider, options: { redirectTo, skipBrowserRedirect: true } })
+    : await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true } });
+  if (error || !data?.url) throw new AppError("unknown", "로그인 창을 열지 못했어요");
+
+  const result = await openAndFinish(data.url);
+  if (result === "cancelled") return { status: "cancelled" };
+  if (result === "already_exists") return { status: "already_exists" };
+  return { status: anonymous ? "linked" : "signed_in" };
+}
+
+/** 이미 가입된 소셜 계정으로 전환 (지금 기기의 익명 옷장은 옮겨지지 않음) */
+export async function switchToExisting(provider: Exclude<Provider, "apple">): Promise<SignInResult> {
+  const { data, error } = await supabase.auth.signInWithOAuth({ provider, options: { redirectTo, skipBrowserRedirect: true } });
+  if (error || !data?.url) throw new AppError("unknown", "로그인 창을 열지 못했어요");
+  const result = await openAndFinish(data.url);
+  return result === "ok" ? { status: "signed_in" } : { status: "cancelled" };
+}
+
+/** Apple: iOS 기본 로그인 창 → ID 토큰으로 연결/로그인 */
+async function signInWithApple(): Promise<SignInResult> {
+  if (!APPLE_LOGIN_ENABLED || !(await AppleAuthentication.isAvailableAsync())) {
+    throw new AppError("unknown", "Apple 로그인은 준비 중이에요");
+  }
+  let credential: AppleAuthentication.AppleAuthenticationCredential;
+  try {
+    credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
+    });
+  } catch (e: any) {
+    if (e?.code === "ERR_REQUEST_CANCELED") return { status: "cancelled" };
+    throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+  }
+  if (!credential.identityToken) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+
+  const anonymous = await isAnonymous();
+  const token = { provider: "apple" as const, token: credential.identityToken };
+  const { error } = anonymous ? await supabase.auth.linkIdentity(token) : await supabase.auth.signInWithIdToken(token);
+  if (error?.code === "identity_already_exists") {
+    // 이미 가입된 Apple 계정 → 그 계정으로 로그인 (같은 토큰 재사용)
+    const { error: e2 } = await supabase.auth.signInWithIdToken(token);
+    if (e2) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+    return { status: "signed_in" };
+  }
+  if (error) throw new AppError("unknown", "로그인하지 못했어요. 다시 시도해주세요");
+  return { status: anonymous ? "linked" : "signed_in" };
+}
+
+/** 로그아웃 → 새 익명 계정으로 시작 */
+export async function signOut() {
+  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) throw new AppError("network", "인터넷 연결을 확인해주세요");
+}
+
+/** 연결된 소셜 계정 이름 (계정 화면 표시용) */
+export async function linkedProviders(): Promise<Provider[]> {
+  const { data: { user } } = await supabase.auth.getUser();
+  return (user?.identities ?? []).map((i) => i.provider).filter((p): p is Provider => ["kakao", "google", "apple"].includes(p));
+}
