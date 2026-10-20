@@ -112,7 +112,8 @@ export default function RootLayout() {
 
     if (switching) return <View style={s.center} />; // 이전 계정 화면이 잠깐 보이지 않게
     if (showLogin) return <LoginScreen onDone={finishLogin} />;
-    if (profile === null) return <ProfileSetup onDone={() => {}} />;
+    // 모습 고르기는 로그인한 뒤에만 (게스트로 "나중에 할게요"를 누르면 바로 앱으로)
+    if (profile === null && !user?.anonymous) return <ProfileSetup onDone={() => {}} />;
 
     return (
       <Tabs
