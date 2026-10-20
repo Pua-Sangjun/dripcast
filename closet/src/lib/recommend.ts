@@ -51,10 +51,29 @@ async function getTodayEventTitles(granted: boolean): Promise<string[]> {
   return events.map((e) => e.title).filter(Boolean);
 }
 
+/** 상의·하의가 없으면 위치·날씨를 기다릴 필요 없이 바로 안내 (빈 옷장에서 스켈레톤이 오래 뜨지 않게) */
+async function ensureEnoughItems() {
+  const count = (category: string) =>
+    supabase.from("items").select("id", { count: "exact", head: true }).eq("category", category);
+  const [tops, bottoms] = await Promise.all([count("top"), count("bottom")]);
+  if (tops.error || bottoms.error) return; // 확인 못 하면 서버에 맡김
+  if (!tops.count || !bottoms.count) {
+    throw new AppError("need_more_items", "상의와 하의를 한 벌씩 등록하면 추천해드릴게요");
+  }
+}
+
+/** 위치는 최대 3초만 기다리고, 못 잡으면 기본 위치 */
+const within = <T,>(ms: number, p: Promise<T>, fallback: T) =>
+  Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+
 /** save=false: 미리 받아두기용 (보여줄 때 saveTodayRec) */
 export async function fetchRecommendation(previousItemIds: string[] = [], { save = true } = {}): Promise<Recommendation> {
+  await ensureEnoughItems();
   const perm = await askContextPermissions();
-  const [coords, events] = await Promise.all([getCoords(perm.location), getTodayEventTitles(perm.calendar).catch(() => [])]);
+  const [coords, events] = await Promise.all([
+    within(3000, getCoords(perm.location), FALLBACK),
+    getTodayEventTitles(perm.calendar).catch(() => []),
+  ]);
   const { data, error } = await supabase.functions.invoke<Recommendation>("recommend-outfit", {
     body: { ...coords, events, previousItemIds },
   });
