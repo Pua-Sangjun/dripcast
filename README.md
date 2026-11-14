@@ -1,14 +1,18 @@
 # dripcast — 내 옷장 기반 아침 옷차림 추천
 
-두 가지 기능이 들어 있습니다.
-
-1. **옷 등록**: 사진 → Gemini 태깅 → AI 상품컷(#F4F4F4 배경, 정면, 1:1) → 옷장 저장
+1. **옷 등록**: 사진 → 기기에서 배경 제거 → Gemini 태깅 → 옷장 저장
 2. **오늘의 추천**: 날씨 + 오늘 일정 + 최근 착용 기록 → 내 옷장 안에서 조합 추천
+3. **코디 입히기**: 고른 실루엣에 오늘의 코디를 AI 그림으로
 
 ```
-[옷 등록]  closet.tsx (여러 장 선택 → 2장씩 병렬 처리) → register-garment
-   ├─ gemini-3.5-flash-lite  : 구조화 JSON 태깅 (카테고리, 색, 두께, 포멀함, 디테일)
-   └─ gemini-nano-banana-2.1 : 상품컷 생성 (실패 시 원본 폴백)
+[로그인]  카카오·Google 필수 (Apple은 유료 개발자 계정 생기면 켜기, closet/src/lib/auth.ts 주석)
+   └─ 카카오톡 앱 / iOS Google 창 → ID 토큰 → signInWithIdToken, 안 되면 웹 로그인
+   처음이면 → 실루엣 고르기 → 앱
+
+[옷 등록]  closet.tsx (여러 장 선택 → 대기열에서 2장씩) → register-garment
+   ├─ 기기: iOS Vision으로 배경 제거 + 옷걸이 고리 잘라내기 (modules/background-remover)
+   ├─ gemini-3.5-flash-lite : 구조화 JSON 태깅 (카테고리, 색, 두께, 포멀함, 디테일)
+   └─ AI 상품컷(gemini-nano-banana-2.1)은 기본 꺼짐, 시크릿 PRODUCT_SHOT=on 으로 켬
 
 [오늘의 추천]  today.tsx → recommend-outfit
    ├─ 앱: 위치(expo-location) + 오늘 캘린더 일정 제목(expo-calendar) 전송
@@ -22,6 +26,11 @@
    ├─ gemini-3.5-flash-lite : 후보 중 색·핏 조합 선택 + 이유 + 팁 (실패 시 규칙 기반 랜덤)
    └─ outfits 테이블에 기록
    "다른 거" → 직전 조합 피해서 재추천 / "이거 입었어" → wear_logs 기록
+
+[코디 입히기]  DressedLook.tsx → dress-outfit
+   └─ 실루엣 + 옷 사진 → AI 그림, 같은 조합이면 예전 그림 재사용
+
+[마이]  my.tsx: 닉네임·실루엣 변경, 로그아웃, 회원 탈퇴(delete-account)
 ```
 
 ## 구조
@@ -30,59 +39,92 @@
 supabase/
   migrations/001_items.sql             items, wear_logs, garments 버킷 + RLS
   migrations/002_outfits.sql           추천 기록
-  functions/_shared/kma.ts             기상청 격자 변환 + 오늘 날씨
-  functions/register-garment/index.ts  태깅 + 상품컷
-  functions/recommend-outfit/index.ts  오늘의 추천
-  functions/_shared/quota.ts           유저별 일일 쿼터
+  migrations/003_grants.sql            테이블 권한
+  migrations/004_storage_delete.sql    자기 사진 삭제 권한
+  migrations/005_cutout.sql            배경 지운 컷 경로
+  migrations/006_thumbs.sql            목록용 썸네일 여부
+  migrations/007_profiles.sql          실루엣·선호
+  migrations/008_dressed.sql           코디 입힌 그림
+  migrations/009_nickname.sql          닉네임
+  migrations/010_identity_lookup.sql   소셜 계정 번호로 사용자 찾기 (카카오 웹훅용)
+  functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser)
+  functions/register-garment/          태깅 (+ 선택: 상품컷)
+  functions/recommend-outfit/          오늘의 추천
+  functions/dress-outfit/              실루엣에 코디 입히기
+  functions/delete-account/            회원 탈퇴
+  functions/kakao-unlink/              카카오 연결 해제 웹훅 (verify_jwt = false)
 closet/                                Expo 앱 (SDK 58, expo-router)
-  src/lib/supabase.ts
-  src/lib/registerGarment.ts
-  src/lib/recommend.ts                 위치·캘린더 수집, 추천 호출, 착용 기록
-  src/app/_layout.tsx                  익명 로그인 + 탭(오늘의 추천 / 옷 추가)
-  src/app/closet.tsx                   옷장 (목록·여러 장 등록·사진 전환·삭제)
-  src/lib/uploadQueue.ts               등록 대기열 (탭 이동해도 계속 처리)
+  modules/background-remover/          iOS Vision 배경 제거 네이티브 모듈
+  src/app/_layout.tsx                  로그인 → 실루엣 고르기 → 탭
+  src/app/today.tsx                    오늘의 추천
+  src/app/closet.tsx                   옷장 (목록·여러 장 등록·사진 전환·수정·삭제)
+  src/app/my.tsx                       마이
+  src/app/+native-intent.tsx           카카오 로그인 복귀 주소는 화면 이동 안 함
+  src/lib/                             로그인, 옷장, 등록 대기열, 추천, 권한, 피드백
   src/ui/                              디자인 기준값 + 공통 컴포넌트
-  src/app/today.tsx                    오늘의 추천 화면
+site/                                  홈페이지 (소개·개인정보처리방침·이용약관, Vercel)
 ```
 
 ## 직접 준비할 것
 - Supabase 프로젝트 + `supabase login`
 - Gemini API 키 (Google AI Studio)
 - 기상청 단기예보 API 키: 공공데이터포털에서 "기상청_단기예보 조회서비스" 활용 신청 → **일반 인증키(Decoding)** 사용
+- 카카오 개발자 앱: 네이티브 앱 키, 어드민 키, OpenID Connect 켜기
+- Google Cloud OAuth 클라이언트: 웹용 + iOS용
 
 ## 세팅
 
 ### 1. Supabase
 ```bash
-supabase init
 supabase link --project-ref <ref>
 supabase db push
-supabase secrets set GEMINI_API_KEY=... KMA_SERVICE_KEY=...
+supabase secrets set GEMINI_API_KEY=... KMA_SERVICE_KEY=... KAKAO_ADMIN_KEY=...
 supabase functions deploy register-garment
 supabase functions deploy recommend-outfit
+supabase functions deploy dress-outfit
+supabase functions deploy delete-account
+supabase functions deploy kakao-unlink
 ```
-모델 교체는 시크릿으로: `TAG_MODEL`, `IMAGE_MODEL`, `PICK_MODEL`
-일일 쿼터도 시크릿으로: `DAILY_REGISTER_LIMIT`(기본 20벌), `DAILY_RECOMMEND_LIMIT`(기본 30회)
+대시보드에서 할 것
+- Authentication → Providers: **Kakao**, **Google** 켜기 (Google Client IDs에 웹·iOS 둘 다)
+- Authentication → URL Configuration → Redirect URLs에 `closet://**`
+- 카카오 콘솔 → 웹훅 → 연결 해제 웹훅에 `kakao-unlink` 함수 주소
+
+선택 시크릿
+- 모델 교체: `TAG_MODEL`, `PICK_MODEL`, `IMAGE_MODEL`, `DRESS_MODEL`
+- AI 상품컷 켜기: `PRODUCT_SHOT=on`
+- 일일 쿼터: `DAILY_REGISTER_LIMIT`(기본 50벌), `DAILY_RECOMMEND_LIMIT`(기본 30회), `DAILY_DRESS_LIMIT`(기본 10회)
+- 추천 후보 상한: `MAX_CANDIDATES`(기본 15)
+
+무료 플랜은 일주일 동안 안 쓰면 프로젝트가 일시정지됨. 앱 로그에 `hostname could not be found`가 뜨면 대시보드에서 Restore.
 
 ### 2. Expo 앱 (dev build)
-`closet/`에 이미 구성돼 있어요 (패키지, 권한 문구 config plugin, 익명 로그인, 탭).
-`closet/.env`만 만들면 됩니다 (git에는 올라가지 않음):
+`closet/.env` (git에는 올라가지 않음):
 ```
 EXPO_PUBLIC_SUPABASE_URL=...
 EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=...
+EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=...
+EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY=...
 ```
-Supabase 대시보드 → Authentication → Sign In / Providers에서 **익명 로그인**을 켜야 앱이 시작됩니다.
 
 ```bash
 cd closet
 npm install
-npx expo run:ios
+npx expo run:ios                                  # 시뮬레이터
+npx expo run:ios --device <UDID>                  # 실기기 (케이블 연결, 개발자 모드 켜기)
+npx expo start --dev-client                       # 이미 설치된 앱용 개발 서버만
 ```
-시뮬레이터는 카메라가 없으니 앨범 선택으로 테스트하세요.
-추천은 상의·하의가 최소 1벌씩 등록돼야 동작합니다.
+- 실기기 처음 설치 전: Xcode에서 실기기를 골라 한 번 실행(⌘R)해야 서명 프로필이 만들어짐
+- 무료 Apple 계정은 7일마다 다시 설치해야 함
+- 실기기는 Mac과 같은 와이파이여야 개발 서버에 붙음 (안 보이면 `http://<Mac IP>:8081` 직접 입력)
+- 배경 제거는 iOS 17 이상 기기에서만, 시뮬레이터는 카메라가 없으니 앨범으로 테스트
+- 추천은 상의·하의가 최소 1벌씩 있어야 동작
 
 ## 다음 단계
+- 출시: Apple Developer 가입 → Apple 로그인 켜기(탈퇴 시 Apple 토큰 철회 추가 필요) → TestFlight
+- 옷 안쪽에 겹친 옷걸이 철사 지우기: 온디바이스 세그멘테이션 모델
+- 태깅 일부를 온디바이스 분류 모델로 (확신 낮을 때만 Gemini)
 - 아침 알림: 밤에 `expo-background-task`로 다음 날 추천 미리 계산 → 로컬 알림
 - 홈 화면 위젯 (SwiftUI 위젯 타깃)
-- 배경 제거 전처리: iOS Vision `VNGenerateForegroundInstanceMaskRequest` 네이티브 모듈
 - `outfits.accepted` 데이터로 취향 반영 (자주 거절되는 조합 피하기)
