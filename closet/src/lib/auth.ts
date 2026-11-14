@@ -1,16 +1,15 @@
 // 소셜 로그인 (로그인 필수)
 // 카카오·Google: 네이티브 로그인(카카오톡 앱 / iOS Google 창) → ID 토큰, 네이티브를 못 쓰면 웹 로그인
-// Apple: iOS 기본 창 → ID 토큰
+// Apple: 준비 중 (켜는 방법은 signInWithApple 주석)
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import * as AppleAuthentication from "expo-apple-authentication";
 import { supabase } from "./supabase";
 import { AppError } from "./errors";
 import { nativeIdToken } from "./nativeLogin";
 
 export type Provider = "kakao" | "google" | "apple";
 
-// Apple 로그인은 유료 Apple Developer 계정 + app.json의 expo-apple-authentication 플러그인이 있어야 동작
+// Apple 로그인은 유료 Apple Developer 계정이 있어야 동작
 export const APPLE_LOGIN_ENABLED = false;
 
 // Supabase 대시보드 Auth → URL Configuration의 Redirect URLs에 closet://** 등록 필요
@@ -70,20 +69,10 @@ export async function signInWith(provider: Provider): Promise<SignInResult> {
   return webSignIn(provider);
 }
 
+// expo-apple-authentication은 설치만 돼 있어도 Expo가 Apple 로그인 권한을 넣어서 무료 팀 실기기 빌드가 막힘 → 유료 계정 전까지 뺌
+// 켜는 법: npx expo install expo-apple-authentication → 이 함수를 git 3932549 버전으로 복구 → APPLE_LOGIN_ENABLED = true
 async function signInWithApple(): Promise<SignInResult> {
-  if (!APPLE_LOGIN_ENABLED || !(await AppleAuthentication.isAvailableAsync())) {
-    throw new AppError("unknown", "Apple 로그인은 준비 중이에요");
-  }
-  try {
-    const credential = await AppleAuthentication.signInAsync({
-      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
-    });
-    if (!credential.identityToken) throw failed("identityToken 없음");
-    return idTokenSignIn("apple", credential.identityToken);
-  } catch (e: any) {
-    if (e?.code === "ERR_REQUEST_CANCELED") return "cancelled";
-    throw e instanceof AppError ? e : failed(String(e));
-  }
+  throw new AppError("unknown", "Apple 로그인은 준비 중이에요");
 }
 
 /** 로그아웃 → 로그인 화면으로 */
