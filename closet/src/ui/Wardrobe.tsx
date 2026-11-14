@@ -91,7 +91,7 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
       <Animated.View style={[s.hanging, { opacity, transform: [{ translateY }, { rotate }] }]}>
         <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
         {item ? (
-          <Garment item={item} height={ITEM_W * 1.15} />
+          <Garment item={item} height={ITEM_W * 1.15} hanging />
         ) : (
           <Skeleton style={{ width: ITEM_W, height: ITEM_W * 1.15, borderRadius: radius.sm }} />
         )}
@@ -173,7 +173,7 @@ function Pop({ fresh, children }: { fresh?: boolean; children: ReactNode }) {
 }
 
 /** 배경 지운 컷은 그림자와 함께 그대로, 원본 사진은 작은 카드로 */
-function Garment({ item, height, width = ITEM_W }: { item: ClosetItem; height: number; width?: number }) {
+function Garment({ item, height, width = ITEM_W, hanging }: { item: ClosetItem; height: number; width?: number; hanging?: boolean }) {
   const cutout = item.display === "product" && !!item.cutout_path;
   return (
     <View style={[{ width, height }, cutout ? s.cutoutShadow : s.photoCard]}>
@@ -182,6 +182,8 @@ function Garment({ item, height, width = ITEM_W }: { item: ClosetItem; height: n
           source={{ uri: item.imageUrl, cacheKey: item.imageKey }}
           cachePolicy="memory-disk"
           contentFit={cutout ? "contain" : "cover"}
+          // 봉에 건 옷은 위쪽 맞춤: 가로로 넓은 옷도 옷걸이 바로 아래에 붙음 (가운데 맞춤이면 옷걸이와 옷 사이가 뜸)
+          contentPosition={hanging ? "top" : "center"}
           transition={150}
           style={{ width: "100%", height: "100%" }}
         />

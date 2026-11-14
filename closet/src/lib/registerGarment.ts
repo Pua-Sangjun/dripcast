@@ -58,7 +58,8 @@ export function uploadCutoutThumb(cutoutPath: string, localUri: string) {
 export async function uploadCutout(userId: string, itemId: string, sourceUri: string): Promise<string | null> {
   const cutUri = await removeBackground(sourceUri);
   if (!cutUri) return null;
-  const path = `originals/${userId}/${itemId}.cutout.png`;
+  // 다시 만들 때마다 새 경로: 이미지 캐시 키가 저장 경로라 같은 경로면 기기에 예전 컷이 계속 보임
+  const path = `originals/${userId}/${itemId}.cutout.${Date.now()}.png`;
   const [full] = await Promise.all([upload(path, cutUri, SaveFormat.PNG), uploadCutoutThumb(path, cutUri)]);
   return full ? path : null;
 }

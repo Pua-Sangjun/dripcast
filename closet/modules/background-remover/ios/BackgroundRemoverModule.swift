@@ -39,7 +39,13 @@ public class BackgroundRemoverModule: Module {
     let masked = try result.generateMaskedImage(
       ofInstances: IndexSet(integer: instance), from: handler, croppedToInstancesExtent: true)
 
-    let image = CIImage(cvPixelBuffer: masked)
+    var image = CIImage(cvPixelBuffer: masked)
+    // 옷걸이에 걸고 찍으면 고리가 옷과 한 덩어리로 잡힘 → 옷 위로 튀어나온 가는 부분을 잘라냄
+    let cut = thinTopFraction(in: result, instance: instance)
+    if cut > 0 {
+      let e = image.extent // Core Image는 아래가 원점이라 위쪽을 자르려면 높이만 줄이면 됨
+      image = image.cropped(to: CGRect(x: e.minX, y: e.minY, width: e.width, height: e.height * (1 - cut)))
+    }
     guard let cg = CIContext().createCGImage(image, from: image.extent),
           let png = UIImage(cgImage: cg).pngData() else { return nil }
 
@@ -66,5 +72,43 @@ public class BackgroundRemoverModule: Module {
       for x in 0..<width { counts[Int(row[x])] += 1 }
     }
     return result.allInstances.max { counts[$0] < counts[$1] } ?? 1
+  }
+
+  /// 옷 위쪽에서 잘라낼 높이 비율 (0이면 그대로)
+  @available(iOS 17.0, *)
+  private static func thinTopFraction(in result: VNInstanceMaskObservation, instance: Int) -> CGFloat {
+    let mask = result.instanceMask
+    CVPixelBufferLockBaseAddress(mask, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(mask) else { return 0 }
+    return thinTopFraction(
+      base: UnsafeRawPointer(base), width: CVPixelBufferGetWidth(mask), height: CVPixelBufferGetHeight(mask),
+      stride: CVPixelBufferGetBytesPerRow(mask), label: UInt8(truncatingIfNeeded: instance))
+  }
+
+  /// 몸통 = 사진 짧은 변의 4%짜리 정사각형이 통째로 들어가는 곳. 그보다 위에 있는 부분(옷걸이 고리처럼 가는 것)의 높이 비율.
+  /// shortcut: 위쪽만 보므로 옆으로 삐져나온 옷걸이 어깨선이나 두꺼운 플라스틱 고리는 남고, 캐미솔 끈처럼 가는 옷 부분은 같이 잘림.
+  /// 이런 경우가 잦으면 옷걸이를 따로 찾는 세그멘테이션 모델로 바꾸기
+  static func thinTopFraction(base: UnsafeRawPointer, width: Int, height: Int, stride: Int, label: UInt8) -> CGFloat {
+    let side = 2 * max(2, min(width, height) / 50) + 1
+    let has = { (y: Int, x: Int) in base.load(fromByteOffset: y * stride + x, as: UInt8.self) == label }
+
+    var colRun = [Int](repeating: 0, count: width) // 가로 side칸이 꽉 찬 줄이 세로로 몇 줄 이어졌는지
+    var top = -1, body = -1
+    rows: for y in 0..<height {
+      var run = 0
+      for x in 0..<width {
+        run = has(y, x) ? run + 1 : 0
+        if run > 0 && top < 0 { top = y }
+        colRun[x] = run >= side ? colRun[x] + 1 : 0
+        if colRun[x] >= side { body = y - side + 1; break rows }
+      }
+    }
+    guard top >= 0, body > top else { return 0 }
+
+    var bottom = height - 1
+    while bottom > body, !(0..<width).contains(where: { has(bottom, $0) }) { bottom -= 1 }
+    let fraction = CGFloat(body - top) / CGFloat(bottom - top + 1)
+    return fraction <= 0.35 ? fraction : 0 // 옷의 1/3 넘게 잘린다면 잘못 본 것 → 안 자름
   }
 }
