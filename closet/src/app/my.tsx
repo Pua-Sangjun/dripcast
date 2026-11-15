@@ -6,6 +6,7 @@ import { SymbolView } from "expo-symbols";
 import { deleteAccount, loadAccount, loadStats, updateNickname, type Account, type Stats } from "../lib/account";
 import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
+import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
 import { FITS, SILHOUETTES, silhouetteImage, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
@@ -18,6 +19,7 @@ export default function MyScreen() {
   const profile = useProfile();
   const [account, setAccount] = useState<Account | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [cutout, setCutout] = useState<CutoutStats | null>(null);
   const [editingSilhouette, setEditingSilhouette] = useState(false);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -27,6 +29,7 @@ export default function MyScreen() {
       Promise.all([
         loadAccount().then(setAccount).catch((e) => toastError(messageOf(e))),
         loadStats().then(setStats).catch(() => {}),
+        __DEV__ && cutoutStats().then(setCutout),
       ]),
     [],
   );
@@ -140,6 +143,17 @@ export default function MyScreen() {
           <Row label="회원 탈퇴" onPress={withdraw} muted />
         </Section>
 
+        {/* 개발 빌드에서만: 기기 배경 제거 실측 */}
+        {__DEV__ && (
+          <Section title="개발용">
+            <Text style={[font.caption, s.devText]}>
+              {cutout
+                ? `배경 제거 ${cutout.count}회 · 중앙값 ${cutout.median}ms · 상위 10% ${cutout.p90}ms`
+                : "배경 제거 기록이 아직 없어요"}
+            </Text>
+          </Section>
+        )}
+
       </ScrollView>
 
       <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingSilhouette(false)}>
@@ -201,4 +215,5 @@ const s = StyleSheet.create({
   stat: { flex: 1, padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50, gap: space.xs },
   section: { borderRadius: radius.md, backgroundColor: color.grey50, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, height: 54 },
+  devText: { padding: space.lg },
 });

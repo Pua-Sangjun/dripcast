@@ -3,6 +3,7 @@ import * as Crypto from "expo-crypto";
 import { decode } from "base64-arraybuffer";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
+import { recordCutoutMs } from "./metrics";
 import { removeBackground } from "../../modules/background-remover/src";
 
 export type RegisterResult = {
@@ -56,8 +57,10 @@ export function uploadCutoutThumb(cutoutPath: string, localUri: string) {
  * 지원하지 않는 기기거나 실패하면 null — 원본으로 진행
  */
 export async function uploadCutout(userId: string, itemId: string, sourceUri: string): Promise<string | null> {
+  const started = performance.now();
   const cutUri = await removeBackground(sourceUri);
   if (!cutUri) return null;
+  recordCutoutMs(Math.round(performance.now() - started));
   // 다시 만들 때마다 새 경로: 이미지 캐시 키가 저장 경로라 같은 경로면 기기에 예전 컷이 계속 보임
   const path = `originals/${userId}/${itemId}.cutout.${Date.now()}.png`;
   const [full] = await Promise.all([upload(path, cutUri, SaveFormat.PNG), uploadCutoutThumb(path, cutUri)]);
