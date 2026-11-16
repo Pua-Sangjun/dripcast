@@ -14,7 +14,7 @@ export type ClosetItem = {
   product_path: string | null;
   cutout_path: string | null;
   has_thumbs: boolean;
-  tags: { name_ko?: string; type?: string };
+  tags: { name_ko?: string; type?: string; cutout_check?: unknown }; // cutout_check: 서버 검증이 끝나면 생김
   /** 목록용(썸네일) 이미지 — 서명 URL은 매번 바뀌므로 캐시는 imageKey(저장 경로)로 */
   imageUrl: string | null;
   imageKey: string;
@@ -139,7 +139,10 @@ async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => vo
   // 컷 다시 만들기는 컷도 AI 상품컷도 없는 옷만. 검증에서 상품컷으로 바뀐 옷은 컷 기록이 비어 있어서,
   // 이 조건이 없으면 새로고침할 때마다 기기 배경 제거 → 업로드 → 서버 검증이 끝없이 반복됨 (실기기 CPU 측정으로 발견)
   const needsCutout = (i: ClosetItem) => !i.cutout_path && !i.product_path && !cutoutUnsupported;
-  const todo = items.filter((i) => !i.has_thumbs || needsCutout(i));
+  // AI 상품컷은 회색 배경이 붙어 나와서, 다른 옷처럼 투명하게 한 번 더 오림 (컷이 생기면 다시 안 함)
+  // shortcut: 오리기에 실패한 옷은 앱을 다시 켤 때마다 한 번씩 다시 시도함, 자주 실패하면 tags에 실패 표시를 남길 것
+  const needsProductCut = (i: ClosetItem) => !!i.product_path && !i.cutout_path && !cutoutUnsupported;
+  const todo = items.filter((i) => !i.has_thumbs || needsCutout(i) || needsProductCut(i));
 
   for (const item of todo) {
     try {
@@ -152,6 +155,15 @@ async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => vo
         recheck = await uploadCutout(session.user.id, item.id, original.uri);
         if (recheck) Object.assign(patch, { cutout_path: recheck.path, display: "product" as const });
         else cutoutUnsupported = true;
+      }
+      if (needsProductCut(item)) {
+        const shot = await download(item.product_path!, `${item.id}.product.png`);
+        const cut = shot && (await uploadCutout(session.user.id, item.id, shot.uri));
+        if (cut) {
+          // 상품컷의 옅은 그림자까지 지운 후보를 씀. 안 쓰는 후보는 바로 지움
+          patch.cutout_path = cut.altPath ?? cut.path;
+          if (cut.altPath) supabase.storage.from("garments").remove([cut.path, thumbOf(cut.path)]).catch(() => {});
+        } else if (shot) cutoutUnsupported = true;
       }
       if (!item.has_thumbs) {
         // 새로 만든 컷은 썸네일도 함께 올라감. 예전에 있던 컷만 썸네일을 따로 만듦

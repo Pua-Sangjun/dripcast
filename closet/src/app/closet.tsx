@@ -5,7 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { SymbolView } from "expo-symbols";
 import {
-  backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, switchDisplay, updateItem,
+  backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, shownPath, switchDisplay, updateItem,
   type ClosetItem, type ItemEdit,
 } from "../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
@@ -44,6 +44,7 @@ export default function ClosetScreen() {
           }
           known.current = new Set(ids);
           setItems(list);
+          setSelected((prev) => (prev && list.find((i) => i.id === prev.id)) ?? prev); // 열린 상세도 바뀐 사진으로
           // 배경 지운 컷이 없는 옷은 기기에서 하나씩 채워 넣기
           backfillCutouts(list, (next) => setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev));
           return list;
@@ -70,6 +71,22 @@ export default function ClosetScreen() {
     if (doneCount === 0) return;
     reload().then(clearDone);
   }, [doneCount, reload]);
+
+  // 서버는 등록 응답 뒤 몇 초 동안 컷을 검증해서, 사람·그림자가 남았으면 상품컷으로 바꿈 → 결과가 올 때까지 다시 받아옴
+  const verifying = !!items?.some((i) => freshIds.has(i.id) && !i.tags.cutout_check);
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!verifying) {
+      polls.current = 0;
+      return;
+    }
+    if (polls.current >= 10) return; // 검증이 실패해 결과가 안 오는 옷 때문에 계속 돌지 않게 (약 40초)
+    const t = setTimeout(() => {
+      polls.current++;
+      reload();
+    }, 4000);
+    return () => clearTimeout(t);
+  }, [verifying, items, reload]);
 
   const pending = jobs.filter((j) => j.status !== "done");
 
@@ -269,7 +286,7 @@ function ItemDetail(p: {
   const [draft, setDraft] = useState<ItemEdit | null>(null); // null = 보기, 값 = 고치는 중
 
   // 썸네일을 먼저 보여주고, 원본 크기 이미지가 오면 교체
-  const fullKey = `${item.id}:${item.display}`;
+  const fullKey = `${item.id}:${shownPath(item)}`; // 서버가 컷을 상품컷으로 바꿔도 다시 받게 경로 기준
   useEffect(() => {
     let alive = true;
     fullImage(item).then((f) => alive && f && setFull({ key: fullKey, ...f }));
