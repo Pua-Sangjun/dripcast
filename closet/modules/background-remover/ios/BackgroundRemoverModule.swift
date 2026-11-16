@@ -1,9 +1,11 @@
 import ExpoModulesCore
 import Vision
 import CoreImage
-import UIKit
+import ImageIO
+import UniformTypeIdentifiers
 
 // 옷 사진에서 배경을 지우고 옷만 남긴 투명 PNG를 만든다 (iOS 17+, 기기 안에서 처리)
+// 후보 두 장: plain(그대로) / noShadow(옷에 붙은 그림자까지 지움). 어느 쪽이 깨끗한지는 서버(Gemini)가 검증해서 고름
 public class BackgroundRemoverModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BackgroundRemover")
@@ -13,11 +15,11 @@ public class BackgroundRemoverModule: Module {
       return false
     }
 
-    // 성공하면 잘라낸 PNG의 file:// URI, 지원하지 않거나 실패하면 nil
-    AsyncFunction("removeBackgroundAsync") { (uri: String) -> String? in
+    // { plain, noShadow? } (둘 다 file:// PNG). 그림자로 보이는 게 없으면 noShadow 없음. 지원 안 하거나 실패하면 nil
+    AsyncFunction("cutoutCandidatesAsync") { (uri: String) -> [String: String]? in
       guard #available(iOS 17.0, *) else { return nil }
       do {
-        return try Self.cutout(uri: uri)
+        return try Self.candidates(uri: uri)
       } catch {
         return nil
       }
@@ -25,7 +27,7 @@ public class BackgroundRemoverModule: Module {
   }
 
   @available(iOS 17.0, *)
-  private static func cutout(uri: String) throws -> String? {
+  private static func candidates(uri: String) throws -> [String: String]? {
     guard let url = URL(string: uri),
           let input = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
 
@@ -36,22 +38,118 @@ public class BackgroundRemoverModule: Module {
 
     // 발·폰 등이 같이 잡히면 가장 큰 물체(= 옷) 하나만 남긴다
     let instance = largestInstance(in: result)
-    let masked = try result.generateMaskedImage(
-      ofInstances: IndexSet(integer: instance), from: handler, croppedToInstancesExtent: true)
+    let maskBuf = try result.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler)
 
-    var image = CIImage(cvPixelBuffer: masked)
-    // 옷걸이에 걸고 찍으면 고리가 옷과 한 덩어리로 잡힘 → 옷 위로 튀어나온 가는 부분을 잘라냄
-    let cut = thinTopFraction(in: result, instance: instance)
-    if cut > 0 {
-      let e = image.extent // Core Image는 아래가 원점이라 위쪽을 자르려면 높이만 줄이면 됨
-      image = image.cropped(to: CGRect(x: e.minX, y: e.minY, width: e.width, height: e.height * (1 - cut)))
+    // 원본 픽셀(RGBA)과 같은 크기의 마스크(0~1)
+    let w = Int(input.extent.width), h = Int(input.extent.height)
+    var rgba = [UInt8](repeating: 0, count: w * h * 4)
+    CIContext().render(input, toBitmap: &rgba, rowBytes: w * 4, bounds: input.extent, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+    var mask = [Float](repeating: 0, count: w * h)
+    CVPixelBufferLockBaseAddress(maskBuf, .readOnly)
+    if let base = CVPixelBufferGetBaseAddress(maskBuf) {
+      let stride = CVPixelBufferGetBytesPerRow(maskBuf)
+      for y in 0..<h {
+        let row = base.advanced(by: y * stride).assumingMemoryBound(to: Float32.self)
+        for x in 0..<w { mask[y * w + x] = row[x] }
+      }
     }
-    guard let cg = CIContext().createCGImage(image, from: image.extent),
-          let png = UIImage(cgImage: cg).pngData() else { return nil }
+    CVPixelBufferUnlockBaseAddress(maskBuf, .readOnly)
 
-    let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
-    try png.write(to: out)
-    return out.absoluteString
+    guard let plain = try writePNG(rgba: rgba, alpha: mask, w: w, h: h) else { return nil }
+    var out = ["plain": plain]
+    let shadow = shadowPixels(rgba: rgba, mask: mask, w: w, h: h)
+    let inside = mask.reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) }
+    if shadow.count > inside / 200 { // 0.5% 넘게 지울 게 있을 때만 두 번째 후보
+      var alpha = mask
+      for i in shadow { alpha[i] = 0 }
+      if let noShadow = try writePNG(rgba: rgba, alpha: alpha, w: w, h: h) { out["noShadow"] = noShadow }
+    }
+    return out
+  }
+
+  /// 그림자로 보이는 픽셀 번호들.
+  /// 그림자 = 배경색을 그대로 어둡게 한 색(p ≈ s·bg) + 옷 대표색과는 다른 색 + 바깥 가장자리에서 이어진 것.
+  /// 회색 소매처럼 색만으로는 그림자와 구분 안 되는 옷 부분도 걸릴 수 있어서, 이 후보는 서버 검증을 통과해야만 쓰임
+  static func shadowPixels(rgba: [UInt8], mask: [Float], w: Int, h: Int) -> [Int] {
+    var bg = [Double](repeating: 0, count: 3), nbg = 0.0
+    var inside: [[UInt8]] = [[], [], []]
+    for i in stride(from: 0, to: w * h, by: 3) {
+      if mask[i] < 0.05 { for c in 0..<3 { bg[c] += Double(rgba[i * 4 + c]) }; nbg += 1 }
+      else if mask[i] > 0.95 { for c in 0..<3 { inside[c].append(rgba[i * 4 + c]) } }
+    }
+    guard nbg > 0, !inside[0].isEmpty else { return [] }
+    bg = bg.map { $0 / nbg }
+    let garment = inside.map { Double($0.sorted()[$0.count / 2]) } // 중앙값: 로고·무늬에 덜 흔들림
+    let bgLen2 = bg[0] * bg[0] + bg[1] * bg[1] + bg[2] * bg[2]
+
+    func isShadow(_ i: Int) -> Bool {
+      let r = Double(rgba[i * 4]), g = Double(rgba[i * 4 + 1]), b = Double(rgba[i * 4 + 2])
+      let s = (r * bg[0] + g * bg[1] + b * bg[2]) / bgLen2
+      guard s >= 0.35, s <= 0.97 else { return false }
+      let resid = ((r - s * bg[0]) * (r - s * bg[0]) + (g - s * bg[1]) * (g - s * bg[1]) + (b - s * bg[2]) * (b - s * bg[2])).squareRoot() / 255
+      let toGarment = ((r - garment[0]) * (r - garment[0]) + (g - garment[1]) * (g - garment[1]) + (b - garment[2]) * (b - garment[2])).squareRoot() / 255
+      return resid < 0.05 && toGarment > 0.18
+    }
+
+    var removed = [Bool](repeating: false, count: w * h)
+    var queue: [Int] = []
+    for y in 0..<h {
+      for x in 0..<w {
+        let i = y * w + x
+        guard mask[i] > 0.5 else { continue }
+        let edge = x == 0 || y == 0 || x == w - 1 || y == h - 1
+          || mask[i - 1] <= 0.5 || mask[i + 1] <= 0.5 || mask[i - w] <= 0.5 || mask[i + w] <= 0.5
+        if edge && isShadow(i) { removed[i] = true; queue.append(i) }
+      }
+    }
+    var head = 0
+    while head < queue.count {
+      let i = queue[head]; head += 1
+      let x = i % w, y = i / w
+      for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] where nx >= 0 && ny >= 0 && nx < w && ny < h {
+        let j = ny * w + nx
+        if !removed[j], mask[j] > 0.05, isShadow(j) { removed[j] = true; queue.append(j) }
+      }
+    }
+    return queue
+  }
+
+  /// 알파를 적용해 옷 영역만 잘라낸 PNG (옷걸이 고리처럼 위로 튀어나온 가는 부분은 잘라냄)
+  private static func writePNG(rgba: [UInt8], alpha: [Float], w: Int, h: Int) throws -> String? {
+    var solid = [UInt8](repeating: 0, count: w * h) // 고리 판단용 흑백 (255 = 옷)
+    var minX = w, maxX = -1, minY = h, maxY = -1
+    for y in 0..<h {
+      for x in 0..<w where alpha[y * w + x] > 0.5 {
+        solid[y * w + x] = 255
+        minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+      }
+    }
+    guard maxX >= minX else { return nil }
+    let cut = solid.withUnsafeBytes { thinTopFraction(base: $0.baseAddress!, width: w, height: h, stride: w, label: 255) }
+    let top = minY + Int(CGFloat(maxY - minY + 1) * cut)
+
+    let cw = maxX - minX + 1, ch = maxY - top + 1
+    var out = [UInt8](repeating: 0, count: cw * ch * 4)
+    for y in 0..<ch {
+      for x in 0..<cw {
+        let i = (y + top) * w + (x + minX), o = (y * cw + x) * 4
+        let a = max(0, min(1, alpha[i]))
+        // 투명한 곳의 색은 연회색: 투명도를 무시하고 보는 쪽(검증하는 Gemini)에서도 검은 옷이 배경에 묻히지 않게
+        for c in 0..<3 { out[o + c] = a > 0 ? rgba[i * 4 + c] : 244 }
+        out[o + 3] = UInt8(a * 255)
+      }
+    }
+    // premultiplied로 그리면 투명한 곳 색이 0(검정)이 되어서, 알파를 따로 둔(straight) 이미지로 바로 만듦
+    guard let provider = CGDataProvider(data: Data(out) as CFData),
+          let cg = CGImage(width: cw, height: ch, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: cw * 4,
+                           space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                           provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+    guard let dest = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dest, cg, nil)
+    guard CGImageDestinationFinalize(dest) else { return nil }
+    return file.absoluteString
   }
 
   /// 마스크에서 픽셀 수가 가장 많은 인스턴스 번호 (0은 배경)
@@ -72,18 +170,6 @@ public class BackgroundRemoverModule: Module {
       for x in 0..<width { counts[Int(row[x])] += 1 }
     }
     return result.allInstances.max { counts[$0] < counts[$1] } ?? 1
-  }
-
-  /// 옷 위쪽에서 잘라낼 높이 비율 (0이면 그대로)
-  @available(iOS 17.0, *)
-  private static func thinTopFraction(in result: VNInstanceMaskObservation, instance: Int) -> CGFloat {
-    let mask = result.instanceMask
-    CVPixelBufferLockBaseAddress(mask, .readOnly)
-    defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
-    guard let base = CVPixelBufferGetBaseAddress(mask) else { return 0 }
-    return thinTopFraction(
-      base: UnsafeRawPointer(base), width: CVPixelBufferGetWidth(mask), height: CVPixelBufferGetHeight(mask),
-      stride: CVPixelBufferGetBytesPerRow(mask), label: UInt8(truncatingIfNeeded: instance))
   }
 
   /// 몸통 = 사진 짧은 변의 4%짜리 정사각형이 통째로 들어가는 곳. 그보다 위에 있는 부분(옷걸이 고리처럼 가는 것)의 높이 비율.

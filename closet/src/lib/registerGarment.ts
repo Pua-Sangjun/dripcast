@@ -4,7 +4,7 @@ import { decode } from "base64-arraybuffer";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
 import { recordCutoutMs } from "./metrics";
-import { removeBackground } from "../../modules/background-remover/src";
+import { cutoutCandidates } from "../../modules/background-remover/src";
 
 export type RegisterResult = {
   item: {
@@ -53,18 +53,23 @@ export function uploadCutoutThumb(cutoutPath: string, localUri: string) {
 }
 
 /**
- * 기기에서 배경을 지운 PNG(+썸네일)를 올리고 경로 반환
+ * 기기에서 배경을 지운 PNG 후보(+썸네일)를 올리고 경로 반환. path = 바로 보여줄 컷, altPath = 그림자까지 지운 후보
  * 지원하지 않는 기기거나 실패하면 null — 원본으로 진행
  */
-export async function uploadCutout(userId: string, itemId: string, sourceUri: string): Promise<string | null> {
+export async function uploadCutout(userId: string, itemId: string, sourceUri: string): Promise<{ path: string; altPath: string | null } | null> {
   const started = performance.now();
-  const cutUri = await removeBackground(sourceUri);
-  if (!cutUri) return null;
+  const cut = await cutoutCandidates(sourceUri);
+  if (!cut) return null;
   recordCutoutMs(Math.round(performance.now() - started));
   // 다시 만들 때마다 새 경로: 이미지 캐시 키가 저장 경로라 같은 경로면 기기에 예전 컷이 계속 보임
-  const path = `originals/${userId}/${itemId}.cutout.${Date.now()}.png`;
-  const [full] = await Promise.all([upload(path, cutUri, SaveFormat.PNG), uploadCutoutThumb(path, cutUri)]);
-  return full ? path : null;
+  const stamp = Date.now();
+  const put = async (path: string, uri: string) =>
+    (await Promise.all([upload(path, uri, SaveFormat.PNG), uploadCutoutThumb(path, uri)]))[0] ? path : null;
+  const [path, altPath] = await Promise.all([
+    put(`originals/${userId}/${itemId}.cutout.${stamp}.png`, cut.plain),
+    cut.noShadow ? put(`originals/${userId}/${itemId}.cutout-ns.${stamp}.png`, cut.noShadow) : null,
+  ]);
+  return path ? { path, altPath } : null;
 }
 
 /** 사진 URI → 리사이즈 → (원본 + 배경 지운 컷 + 썸네일) 업로드 → Edge Function(태깅+상품컷) */
@@ -81,16 +86,16 @@ export async function registerGarment(photoUri: string): Promise<RegisterResult>
   // 2) 원본·원본 썸네일 업로드와 배경 제거(기기 안, 1초 내외)를 동시에
   const itemId = Crypto.randomUUID();
   const originalPath = `originals/${user.id}/${itemId}.jpg`;
-  const [originalOk, thumbOk, cutoutPath] = await Promise.all([
+  const [originalOk, thumbOk, cutout] = await Promise.all([
     upload(originalPath, resized.uri, SaveFormat.JPEG),
     uploadOriginalThumb(originalPath, resized.uri),
     uploadCutout(user.id, itemId, resized.uri),
   ]);
   if (!originalOk) throw new AppError("network", "사진을 올리지 못했어요. 인터넷 연결을 확인해주세요");
 
-  // 3) 태깅 + 상품컷 생성
+  // 3) 태깅 후 바로 옷장에 걸림. 컷 검증(그림자·옷걸이 등)과 다시 처리는 서버가 뒤에서 하고 사진을 바꿔둠
   const { data, error } = await supabase.functions.invoke<RegisterResult>("register-garment", {
-    body: { itemId, originalPath, cutoutPath },
+    body: { itemId, originalPath, cutoutPath: cutout?.path ?? null, cutoutAltPath: cutout?.altPath ?? null },
   });
   if (error) throw await toAppError(error);
   if (!data) throw new AppError("unknown", "옷을 등록하지 못했어요. 다시 시도해주세요");

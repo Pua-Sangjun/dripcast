@@ -143,10 +143,11 @@ async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => vo
       const original = await download(item.original_path, `${item.id}.jpg`);
       if (!original) continue;
       const patch: Partial<ClosetItem> = {};
+      let recheck: { path: string; altPath: string | null } | null = null;
 
       if (!item.cutout_path && !cutoutUnsupported) {
-        const cutout_path = await uploadCutout(session.user.id, item.id, original.uri);
-        if (cutout_path) Object.assign(patch, { cutout_path, display: "product" as const });
+        recheck = await uploadCutout(session.user.id, item.id, original.uri);
+        if (recheck) Object.assign(patch, { cutout_path: recheck.path, display: "product" as const });
         else cutoutUnsupported = true;
       }
       if (!item.has_thumbs) {
@@ -161,6 +162,12 @@ async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => vo
 
       const { error } = await supabase.from("items").update(patch).eq("id", item.id);
       if (!error) onUpdated(await withListImage({ ...item, ...patch }));
+      // 새 컷은 등록할 때처럼 서버가 뒤에서 검증 (그림자 남았으면 다른 후보로, 둘 다 별로면 AI 상품컷으로 바꿔 둠)
+      if (!error && recheck) {
+        supabase.functions.invoke("register-garment", {
+          body: { recheck: true, itemId: item.id, cutoutPath: recheck.path, cutoutAltPath: recheck.altPath },
+        }).catch(() => {});
+      }
     } catch {
       // 하나 실패해도 다음 옷 계속
     }

@@ -1,4 +1,4 @@
-// 옷 사진 → (1) 태깅 → (2) 상품컷 생성 → (3) 저장
+// 옷 사진 → (1) 태깅 → (2) 상품컷 생성(선택) → (3) 저장 → 응답 뒤 (4) 컷 검증·다시 처리(백그라운드)
 // 배포: supabase functions deploy register-garment
 // 시크릿: supabase secrets set GEMINI_API_KEY=...
 
@@ -117,6 +117,98 @@ async function generateProductShot(imgB64: string, mime: string, tags: Tags) {
   return { bytes: decodeBase64(data.data), mime: data.mimeType ?? data.mime_type ?? "image/png" };
 }
 
+// ---------- 4. 컷 검증 (응답 보낸 뒤 서버에서 계속, 앱을 꺼도 진행) ----------
+// 기기가 만든 후보 A(그대로) / B(그림자까지 지움)를 원본과 비교해 깨끗한 쪽을 고르고, 둘 다 문제면 그 옷만 AI 상품컷으로
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+
+const CHECK_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    best: { type: "STRING", enum: ["A", "B", "none"] },
+    problems: {
+      type: "ARRAY",
+      items: { type: "STRING", enum: ["shadow", "hanger", "background", "cut_off", "other"] },
+      description: "problems of cutout A (empty if A is clean)",
+    },
+  },
+  required: ["best", "problems"],
+};
+
+const thumbOf = (p: string) => p.replace(/(\.[a-z]+)$/, ".thumb$1");
+const removeWithThumbs = (paths: string[]) => admin.storage.from("garments").remove(paths.flatMap((p) => [p, thumbOf(p)]));
+
+async function downloadB64(path: string) {
+  const { data, error } = await admin.storage.from("garments").download(path);
+  if (error || !data) throw error ?? new Error(`download failed: ${path}`);
+  return encodeBase64(new Uint8Array(await data.arrayBuffer()));
+}
+
+async function checkCutouts(imgB64: string, mime: string, a: string, b: string | null) {
+  const parts: unknown[] = [
+    { text: "Original photo of one clothing item:" },
+    { inline_data: { mime_type: mime, data: imgB64 } },
+    { text: "Cutout A (background removed; light gray or transparent = removed):" },
+    { inline_data: { mime_type: "image/png", data: await downloadB64(a) } },
+  ];
+  if (b) parts.push({ text: "Cutout B:" }, { inline_data: { mime_type: "image/png", data: await downloadB64(b) } });
+  parts.push({
+    text:
+      "Pick the cutout that shows ONLY the main garment cleanly: no leftover shadow, no hanger or hook, " +
+      "no background patches, and nothing of the garment missing compared to the original " +
+      "(sleeves, cuffs, collar, hems and contrast-colored parts must be intact). " +
+      (b ? "If A and B are equally clean, pick A. " : "There is only A, so answer A or none. ") +
+      "If none is clean, answer none.",
+  });
+  const json = await callGemini(TAG_MODEL, {
+    contents: [{ parts }],
+    generationConfig: { responseMimeType: "application/json", responseSchema: CHECK_SCHEMA, temperature: 0 },
+  });
+  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  if (!text) throw new Error("check: empty response");
+  const r = JSON.parse(text) as { best: "A" | "B" | "none"; problems: string[] };
+  return { best: r.best === "B" && !b ? "A" : r.best, problems: r.problems ?? [] };
+}
+
+async function verifyCutout(p: {
+  itemId: string; userId: string; imgB64: string; mime: string; tags: Tags; cutout: string; alt: string | null;
+  previous?: string | null; // 다시 검증일 때 그전에 보여주던 컷 (새 컷으로 바뀌면 지움)
+}) {
+  try {
+    const check = await checkCutouts(p.imgB64, p.mime, p.cutout, p.alt);
+    const patch: Record<string, unknown> = { tags: { ...p.tags, cutout_check: { ...check, at: new Date().toISOString() } } };
+    const drop: string[] = p.previous && p.previous !== p.cutout ? [p.previous] : [];
+
+    if (check.best === "B" && p.alt) {
+      patch.cutout_path = p.alt;
+      drop.push(p.cutout);
+    } else {
+      patch.cutout_path = p.cutout;
+      if (p.alt) drop.push(p.alt);
+    }
+    if (check.best === "none") {
+      try {
+        const shot = await generateProductShot(p.imgB64, p.mime, p.tags);
+        const productPath = `products/${p.userId}/${p.itemId}.png`;
+        const { error } = await admin.storage.from("garments").upload(productPath, shot.bytes, { contentType: shot.mime, upsert: true });
+        if (error) throw error;
+        Object.assign(patch, { product_path: productPath, cutout_path: null, display: "product" }); // 보여주는 순서가 컷 → 상품컷이라 컷을 비움
+        drop.push(p.cutout);
+      } catch (e) {
+        console.error("fallback product shot failed:", e);
+        patch.display = "original"; // 컷은 남겨둬서 사용자가 상세에서 직접 바꿀 수 있음
+      }
+    }
+
+    // 그사이 사용자가 옷을 지웠으면 0행이라 아무 일 없음
+    const { error } = await admin.from("items").update(patch).eq("id", p.itemId).eq("user_id", p.userId);
+    if (error) throw error;
+    if (drop.length) await removeWithThumbs(drop);
+    console.log(`cutout check ${p.itemId}: ${check.best} [${check.problems.join(",")}]`);
+  } catch (e) {
+    console.error("cutout check failed:", e); // 검증 실패 = 지금 컷 그대로
+  }
+}
+
 async function callGemini(model: string, body: unknown) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -138,18 +230,35 @@ Deno.serve(async (req) => {
     const { data: { user } } = await admin.auth.getUser(jwt);
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    const { itemId, originalPath, cutoutPath } = await req.json();
+    const { itemId, originalPath, cutoutPath, cutoutAltPath, recheck } = await req.json();
+    const mine = (p: unknown) => (typeof p === "string" && p.startsWith(`originals/${user.id}/`) ? p : null);
+
+    // 다시 검증: 이미 등록된 옷의 새 컷 후보를 검증만 (태깅·쿼터 없음). 앱이 예전 옷을 다시 처리할 때 씀
+    if (recheck) {
+      const cutout = mine(cutoutPath);
+      const { data: item } = await admin.from("items").select("original_path, cutout_path, tags").eq("id", itemId).eq("user_id", user.id).maybeSingle();
+      if (!cutout || !item) return json({ error: "invalid item" }, 400);
+      const { data: file, error: dlErr } = await admin.storage.from("garments").download(item.original_path);
+      if (dlErr || !file) throw dlErr ?? new Error("download failed");
+      EdgeRuntime.waitUntil(verifyCutout({
+        itemId, userId: user.id, imgB64: encodeBase64(new Uint8Array(await file.arrayBuffer())), mime: file.type || "image/jpeg",
+        tags: item.tags as Tags, cutout, alt: mine(cutoutAltPath), previous: item.cutout_path,
+      }));
+      return json({ ok: true });
+    }
+
     if (!originalPath?.startsWith(`originals/${user.id}/`)) {
       return json({ error: "invalid path" }, 400);
     }
     // 기기에서 배경을 지운 PNG (없거나 경로가 이상하면 무시)
-    const cutout = typeof cutoutPath === "string" && cutoutPath.startsWith(`originals/${user.id}/`) ? cutoutPath : null;
+    const cutout = mine(cutoutPath);
+    const alt = cutout ? mine(cutoutAltPath) : null; // 그림자까지 지운 후보 (검증에서 고르면 교체)
 
     // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "items", user.id, DAILY_LIMIT,
       `옷 등록은 하루 ${DAILY_LIMIT}벌까지 가능해요. 내일 다시 시도해주세요.`);
     if (limited) {
-      await admin.storage.from("garments").remove([originalPath]); // 앱이 먼저 올린 원본 정리
+      await removeWithThumbs([originalPath, ...[cutout, alt].filter((p): p is string => !!p)]); // 앱이 먼저 올린 사진 정리
       return limited;
     }
 
@@ -192,6 +301,13 @@ Deno.serve(async (req) => {
       tags,
     }).select().single();
     if (insErr) throw insErr;
+
+    // 응답은 지금 컷으로 바로 보내고, 검증·다시 처리는 뒤에서 (끝나면 사진이 바뀌어 있음)
+    if (cutout && !productPath) {
+      EdgeRuntime.waitUntil(verifyCutout({ itemId, userId: user.id, imgB64, mime, tags, cutout, alt }));
+    } else if (alt) {
+      await removeWithThumbs([alt]); // 상품컷을 쓰는 경우 후보는 필요 없음
+    }
 
     // 앱에서 바로 보여줄 서명 URL
     const sign = async (p: string | null) =>
