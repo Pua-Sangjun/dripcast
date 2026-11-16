@@ -14,7 +14,7 @@ export type ClosetItem = {
   product_path: string | null;
   cutout_path: string | null;
   has_thumbs: boolean;
-  tags: { name_ko?: string };
+  tags: { name_ko?: string; type?: string };
   /** 목록용(썸네일) 이미지 — 서명 URL은 매번 바뀌므로 캐시는 imageKey(저장 경로)로 */
   imageUrl: string | null;
   imageKey: string;

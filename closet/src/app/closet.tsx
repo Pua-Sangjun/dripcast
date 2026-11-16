@@ -15,6 +15,8 @@ import { haptic } from "../lib/haptics";
 import { askPickPermission } from "../lib/permissions";
 import { BottomCTA, Button, Chip, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
+import { SEASON_THEME, inSeason, seasonOf } from "../lib/season";
+import { loadTodayRec } from "../lib/recommend";
 import { color, font, radius, space } from "../ui/theme";
 
 const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해요", "아주 두꺼워요"];
@@ -123,9 +125,24 @@ export default function ClosetScreen() {
 
   const empty = items !== null && items.length === 0 && pending.length === 0;
 
+  // 이번 계절에 입을 옷만 (기본) / 전체. 계절은 오늘의 추천에서 받아둔 날씨를 우선 (없으면 날짜)
+  const [temp, setTemp] = useState<{ min: number; max: number }>();
+  useEffect(() => {
+    loadTodayRec().then((r) => r && setTemp(r.rec.weather)).catch(() => {});
+  }, []);
+  const season = seasonOf(new Date(), temp);
+  const theme = SEASON_THEME[season];
+  const [allSeasons, setAllSeasons] = useState(false);
+  const shown = items && !allSeasons ? items.filter((i) => inSeason(i, season)) : items;
+  const hidden = (items?.length ?? 0) - (shown?.length ?? 0);
+
   return (
     <View style={s.screen}>
-      <ScreenTitle title="옷장" subtitle={items ? `${items.length}벌` : " "} />
+      <ScreenTitle
+        title="옷장"
+        subtitle={shown ? `${theme.label} 옷장 · ${shown.length}벌` : " "}
+        right={<SymbolView name={theme.symbol} tintColor={theme.accent} size={26} accessibilityLabel={`${theme.label} 옷장`} />}
+      />
 
       <ScrollView
         contentContainerStyle={s.content}
@@ -137,7 +154,19 @@ export default function ClosetScreen() {
           </Text>
         )}
         {pending.length > 0 && <Uploads jobs={pending} />}
-        <Wardrobe items={items} onPress={setSelected} freshIds={freshIds} />
+        {!!items?.length && (
+          <View style={{ gap: space.sm }}>
+            <Choices
+              options={[{ key: "season", label: `${theme.label}에 입는 옷` }, { key: "all", label: "전체" }]}
+              value={allSeasons ? "all" : "season"}
+              onChange={(v) => setAllSeasons(v === "all")}
+            />
+            {!allSeasons && hidden > 0 && (
+              <Text style={font.caption}>{`${theme.label}엔 잘 안 입는 옷 ${hidden}벌은 숨겼어요`}</Text>
+            )}
+          </View>
+        )}
+        <Wardrobe items={shown} onPress={setSelected} freshIds={freshIds} theme={theme} />
       </ScrollView>
 
       <BottomCTA>

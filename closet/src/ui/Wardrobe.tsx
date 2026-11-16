@@ -10,34 +10,37 @@ import { color, font, radius, space } from "./theme";
 const ITEM_W = 92;
 const HANGER = 30;
 
+type Theme = { rod: string; shelf: string };
+
 type Props = {
   items: ClosetItem[] | null; // null = 불러오는 중
+  theme?: Theme; // 계절 색 (봉·선반)
   onPress: (item: ClosetItem) => void;
   freshIds?: Set<string>; // 방금 추가된 옷 → 등장 애니메이션
 };
 
-export function Wardrobe({ items, onPress, freshIds }: Props) {
+export function Wardrobe({ items, onPress, freshIds, theme }: Props) {
   const by = (c: ClosetItem["category"]) => items?.filter((i) => i.category === c) ?? null;
   const accessories = by("accessory");
 
   return (
     <View style={s.wardrobe}>
-      <Rail label="아우터" items={by("outer")} onPress={onPress} freshIds={freshIds} />
-      <Rail label="상의" items={by("top")} onPress={onPress} freshIds={freshIds} />
-      <Shelf label="하의" items={by("bottom")} onPress={onPress} freshIds={freshIds} />
-      <Shelf label="신발" items={by("shoes")} onPress={onPress} freshIds={freshIds} small />
-      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} freshIds={freshIds} small />}
+      <Rail label="아우터" items={by("outer")} onPress={onPress} freshIds={freshIds} theme={theme} />
+      <Rail label="상의" items={by("top")} onPress={onPress} freshIds={freshIds} theme={theme} />
+      <Shelf label="하의" items={by("bottom")} onPress={onPress} freshIds={freshIds} theme={theme} />
+      <Shelf label="신발" items={by("shoes")} onPress={onPress} freshIds={freshIds} theme={theme} small />
+      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} freshIds={freshIds} theme={theme} small />}
     </View>
   );
 }
 
 /** 봉에 옷걸이로 걸린 줄 (아우터·상의) */
-function Rail({ label, items, onPress, freshIds }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string> }) {
+function Rail({ label, items, onPress, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string>; theme?: Theme }) {
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
       <View style={s.bleed}>
-        <View style={s.rod} />
+        <View style={[s.rod, theme && { backgroundColor: theme.rod }]} />
         {items?.length ? (
           <FlatList
             horizontal
@@ -128,12 +131,12 @@ function EmptyRail() {
 }
 
 /** 선반 줄 (하의·신발): 옅은 회색 판 위에 놓임 */
-function Shelf({ label, items, onPress, small, freshIds }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string> }) {
+function Shelf({ label, items, onPress, small, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string>; theme?: Theme }) {
   const size = small ? ITEM_W * 0.75 : ITEM_W;
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
-      <View style={s.shelf}>
+      <View style={[s.shelf, theme && { backgroundColor: theme.shelf }]}>
         {items?.length ? (
           <FlatList
             horizontal
