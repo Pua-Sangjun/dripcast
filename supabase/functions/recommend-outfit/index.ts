@@ -49,6 +49,29 @@ function warmthRules(w: TodayWeather) {
   return { top, bottom, outer, needOuter, gap };
 }
 
+// 오늘 기온에 맞는 두께가 옷장에 아예 없는지. candidatesFor는 비면 기준을 낮춰서라도 고르므로, 원래 기준으로 따로 확인
+// thin = 가진 게 다 더 얇음(추운 날), thick = 다 더 두꺼움(더운 날), none = 그 종류가 하나도 없음
+type Lack = "thin" | "thick" | "none";
+function lackFor(cat: Item["category"], items: Item[], [lo, hi]: Range): Lack | null {
+  const pool = items.filter((i) => i.category === cat);
+  if (!pool.length) return "none";
+  if (pool.some((i) => inRange(i.warmth, [lo, hi]))) return null;
+  if (pool.every((i) => i.warmth < lo)) return "thin";
+  if (pool.every((i) => i.warmth > hi)) return "thick";
+  return null; // 기준 양쪽에 걸쳐 있으면 가까운 걸로 충분
+}
+
+/** 옷장에 많은 색 상위 5개 (사면 좋을 옷 색 맞추기용) */
+function topColors(items: Item[]) {
+  const n = new Map<string, number>();
+  for (const i of items) n.set(i.color, (n.get(i.color) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([c]) => c);
+}
+
+const CAT_KO: Record<string, string> = { top: "상의", bottom: "하의", outer: "아우터" };
+const LACK_KO = { thin: "더 두꺼운", thick: "더 얇은", none: "" } as const;
+const gapLabel = (g: { category: string; lack: Lack }) => `${LACK_KO[g.lack]} ${CAT_KO[g.category]}`.trim();
+
 // ---------- 규칙 2: 일정 → 포멀함 범위 ----------
 const FORMAL_KW = ["면접", "발표", "미팅", "회의", "결혼식", "상견례", "interview", "presentation"];
 const CASUAL_KW = ["헬스", "운동", "pt", "러닝", "등산", "gym", "workout"];
@@ -138,6 +161,19 @@ const PICK_SCHEMA = {
           why: { type: "STRING", description: "한국어 한 문장 25자 이내 해요체. 기온 숫자·일정·다른 옷과의 색 조합 중 그 옷에 맞는 근거로. 옷 이름 반복 금지" },
         },
         required: ["id", "why"],
+      },
+    },
+    buy: {
+      type: "ARRAY",
+      description: "옷장에 부족한 옷이 있을 때만, 부족한 종류마다 1개씩 사면 좋을 옷. 부족한 게 없으면 빈 배열",
+      items: {
+        type: "OBJECT",
+        properties: {
+          category: { type: "STRING", enum: ["top", "bottom", "outer"] },
+          name: { type: "STRING", description: "검색하기 좋은 한국어 상품 이름, 색 포함 15자 이내 (예: 블랙 숏패딩, 차콜 울 코트)" },
+          why: { type: "STRING", description: "왜 이게 좋은지 한 문장 30자 이내 해요체. 오늘 기온과 옷장에 있는 옷과의 조합을 근거로" },
+        },
+        required: ["category", "name", "why"],
       },
     },
     tip: { type: "STRING", description: "오늘 꼭 필요한 실용 팁 한국어 한 문장 35자 이내 해요체. 시간대와 기온 숫자를 넣어 구체적으로(예: 낮 2시쯤 18°라 재킷은 벗어도 돼요). 특별히 없으면 빈 문자열" },
@@ -237,6 +273,8 @@ async function pickWithLLM(input: {
   avoidCombo: string[];
   profile: Profile | null;
   learnedFit: string | null;
+  gaps: { category: string; lack: Lack }[];
+  wardrobeColors: string[];
 }) {
   const who = input.profile?.body_set === "female" ? "여성" : input.profile?.body_set === "male" ? "남성" : "";
   const prompt = [
@@ -249,6 +287,14 @@ async function pickWithLLM(input: {
       : "아우터는 필요할 때만 골라.",
     "색 조합이 자연스럽고, 상의·하의 핏 밸런스가 맞는 걸 우선해. 체형·선호가 있으면 이유에 자연스럽게 녹여서 말해(체형을 평가하는 말투는 금지).",
     input.avoidCombo.length ? `직전에 추천한 조합(${input.avoidCombo.join(", ")})과는 최소 2개 이상 다르게 골라.` : "",
+    ...input.gaps.map((g) =>
+      g.lack === "none"
+        ? `옷장에 ${CAT_KO[g.category]}가 하나도 없어.`
+        : `주의: 오늘 기온에 맞는 두께의 ${CAT_KO[g.category]}가 옷장에 없어 (가진 건 전부 ${g.lack === "thin" ? "더 얇아" : "더 두꺼워"}). ` +
+          `후보는 그나마 가까운 거야. ${g.lack === "thin" ? "따뜻하다고 말하지 말고, 껴입기 같은 보완 방법을" : "시원하다고 말하지 말고, 소매 걷기 같은 보완 방법을"} 이유나 팁에 솔직하게 써.`),
+    input.gaps.length
+      ? `buy에는 부족한 종류(${input.gaps.map(gapLabel).join(", ")})마다 하나씩, 옷장에 많은 색(${input.wardrobeColors.join(", ")})과 잘 어울리는 옷을 제안해.`
+      : "buy는 빈 배열로.",
     "반드시 아래 후보의 id 중에서만 골라.",
     "",
     "후보:",
@@ -272,6 +318,7 @@ async function pickWithLLM(input: {
   return JSON.parse(text) as {
     top: string; bottom: string; outer?: string | null; shoes?: string | null;
     reason: string; whys?: { id: string; why: string }[]; tip: string;
+    buy?: { category: string; name: string; why: string }[];
   };
 }
 
@@ -330,6 +377,12 @@ Deno.serve(async (req) => {
     const routines = todayRoutines((profileRes.data as Profile | null)?.routines, new Date(today).getUTCDay());
     const f = formalityRule(events, routines);
     const schedules = [...routines.map((r) => r.title), ...events]; // 고정 일정 + 캘린더 (화면 요약에도 씀)
+    const gaps = (["outer", "top", "bottom"] as const)
+      .filter((c) => c !== "outer" || w.needOuter)
+      .map((category) => ({ category, lack: lackFor(category, items, w[category]) }))
+      .filter((g): g is { category: "outer" | "top" | "bottom"; lack: Lack } => !!g.lack);
+    // 아우터가 얇으면 상의로 보완: 껴입기 좋은 두꺼운 쪽으로
+    if (gaps.some((g) => g.category === "outer" && g.lack === "thin")) w.top = [Math.min(5, w.top[0] + 1), 5];
     const cands: Record<string, Item[]> = {
       top: candidatesFor("top", items, w.top, f.range, recentlyWorn),
       bottom: candidatesFor("bottom", items, w.bottom, f.range, recentlyWorn),
@@ -348,6 +401,8 @@ Deno.serve(async (req) => {
         cands, avoidCombo: previousItemIds,
         profile: (profileRes.data as Profile | null) ?? null,
         learnedFit: learnedFitFrom((acceptedRes.data ?? []).map((o) => o.item_ids as string[]), items),
+        gaps,
+        wardrobeColors: topColors(items),
       });
     } catch (e) {
       console.error("LLM pick failed:", e);
@@ -366,6 +421,7 @@ Deno.serve(async (req) => {
     ].filter(Boolean) as Item[];
 
     const fallbackTip = [
+      gaps.some((g) => g.category === "outer" && g.lack === "thin") ? "아우터가 오늘 날씨엔 얇아요. 안에 니트를 껴입으세요." : "",
       w.gap >= 8 ? `일교차가 ${w.gap}도라 낮엔 아우터를 벗을 수 있게 입으세요.` : "",
       weather.pop >= 60 ? "우산 챙기세요." : "",
     ].filter(Boolean).join(" ");
@@ -388,7 +444,13 @@ Deno.serve(async (req) => {
       return { ...i, imageUrl: data?.signedUrl ?? null, why };
     }));
 
-    return json({ outfit, items: withUrls, weather, schedules, tip: pick?.tip || fallbackTip });
+    // 사면 좋을 옷: 부족한 종류만 (LLM 제안이 없으면 규칙으로 기본 문구)
+    const buy = gaps.map((g) => {
+      const s = pick?.buy?.find((b) => b.category === g.category);
+      return { category: g.category, lack: g.lack, name: s?.name ?? gapLabel(g), why: s?.why ?? null };
+    });
+
+    return json({ outfit, items: withUrls, weather, schedules, buy, tip: pick?.tip || fallbackTip });
   } catch (e) {
     console.error(e);
     // PostgrestError 등 Error가 아닌 객체도 메시지가 보이게

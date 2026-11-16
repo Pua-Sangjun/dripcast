@@ -24,6 +24,8 @@ export type Recommendation = {
   items: RecItem[];
   weather: { min: number; max: number; pop: number; rain: boolean };
   schedules?: string[]; // 오늘 고정 일정 + 캘린더 일정 (예전에 받아둔 추천에는 없음)
+  /** 오늘 기온에 맞는 두께가 옷장에 없을 때 사면 좋을 옷 (부족한 종류마다 하나) */
+  buy?: { category: "outer" | "top" | "bottom"; lack: "thin" | "thick" | "none"; name: string; why: string | null }[];
   tip: string;
   /** 실루엣에 입힌 그림 (앱에서만 쓰는 값, dress-outfit 결과) */
   dressed?: { url: string; path: string };

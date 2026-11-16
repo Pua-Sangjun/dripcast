@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
 import { shownPath } from "../lib/closet";
@@ -177,6 +178,7 @@ export default function TodayScreen() {
                 <Text style={[font.body, { fontSize: 15, color: color.grey600 }]}>{rec.tip}</Text>
               </View>
             )}
+            {busy !== "next" && !!rec.buy?.length && <BuyCard buy={rec.buy} />}
           </ScrollView>
 
           <BottomCTA>
@@ -269,6 +271,35 @@ function ItemList({ rec }: { rec: Recommendation }) {
   );
 }
 
+const LACK_TITLE = { thin: "오늘 날씨엔 옷장에 두꺼운 {c}가 없어요", thick: "오늘 날씨엔 옷장에 얇은 {c}가 없어요", none: "옷장에 {c}가 없어요" };
+
+/** 오늘 기온에 맞는 옷이 옷장에 없을 때: 무엇이 부족한지 + 사면 좋을 옷 (무신사 검색으로 연결) */
+function BuyCard({ buy }: { buy: NonNullable<Recommendation["buy"]> }) {
+  const first = buy[0];
+  const title = LACK_TITLE[first.lack].replace("{c}", LABEL[first.category]) + (buy.length > 1 ? ` 외 ${buy.length - 1}개` : "");
+  return (
+    <View style={s.buy}>
+      <Text style={font.label}>{title}</Text>
+      <Text style={font.caption}>이런 옷이 있으면 좋아요</Text>
+      {buy.map((b) => (
+        <Pressable
+          key={b.category}
+          onPress={() => WebBrowser.openBrowserAsync(`https://www.musinsa.com/search/goods?keyword=${encodeURIComponent(b.name)}`)}
+          style={({ pressed }) => [s.buyRow, pressed && { backgroundColor: color.grey100 }]}
+          accessibilityRole="link"
+          accessibilityLabel={`${b.name}${b.why ? `, ${b.why}` : ""}, 무신사에서 찾아보기`}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={font.label}>{b.name}</Text>
+            {!!b.why && <Text style={[font.caption, { color: color.grey600 }]}>{b.why}</Text>}
+          </View>
+          <Text style={[font.caption, { color: color.grey600 }]}>무신사에서 보기</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 function LoadingSkeleton() {
   return (
     <View style={s.content}>
@@ -309,6 +340,8 @@ const s = StyleSheet.create({
   thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: color.surface, overflow: "hidden" },
   img: { width: "100%", height: "100%" },
   tip: { padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50 },
+  buy: { gap: space.sm, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderColor: color.grey200 },
+  buyRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, borderRadius: radius.sm },
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
   meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
   noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
