@@ -136,7 +136,10 @@ let cutoutUnsupported = false; // 이 기기에서 배경 제거가 안 되면 �
 async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => void) {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return;
-  const todo = items.filter((i) => !i.has_thumbs || (!i.cutout_path && !cutoutUnsupported));
+  // 컷 다시 만들기는 컷도 AI 상품컷도 없는 옷만. 검증에서 상품컷으로 바뀐 옷은 컷 기록이 비어 있어서,
+  // 이 조건이 없으면 새로고침할 때마다 기기 배경 제거 → 업로드 → 서버 검증이 끝없이 반복됨 (실기기 CPU 측정으로 발견)
+  const needsCutout = (i: ClosetItem) => !i.cutout_path && !i.product_path && !cutoutUnsupported;
+  const todo = items.filter((i) => !i.has_thumbs || needsCutout(i));
 
   for (const item of todo) {
     try {
@@ -145,7 +148,7 @@ async function backfill(items: ClosetItem[], onUpdated: (item: ClosetItem) => vo
       const patch: Partial<ClosetItem> = {};
       let recheck: { path: string; altPath: string | null } | null = null;
 
-      if (!item.cutout_path && !cutoutUnsupported) {
+      if (needsCutout(item)) {
         recheck = await uploadCutout(session.user.id, item.id, original.uri);
         if (recheck) Object.assign(patch, { cutout_path: recheck.path, display: "product" as const });
         else cutoutUnsupported = true;
