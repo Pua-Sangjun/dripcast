@@ -15,6 +15,7 @@ import { haptic } from "../lib/haptics";
 import { askPickPermission } from "../lib/permissions";
 import { BottomCTA, Button, Chip, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
+import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
 import { SEASON_THEME, inSeason, seasonOf } from "../lib/season";
 import { loadTodayRec } from "../lib/recommend";
 import { color, font, radius, space } from "../ui/theme";
@@ -72,7 +73,16 @@ export default function ClosetScreen() {
 
   const pending = jobs.filter((j) => j.status !== "done");
 
+  // 옷장 탭을 보고 있을 때만 더미 위로 잎이 떨어짐 (다른 탭에선 멈춰서 배터리 아끼기)
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  const viewport = useRef<Viewport>({ y: 0, h: 0 }); // 지금 보고 있는 화면 (더미 위 잎이 화면 맨 위부터 떨어지게)
+  const [burstKey, setBurstKey] = useState(0); // 새로고침할 때마다 잎이 한꺼번에 몇 장 떨어짐
   const refresh = async () => {
+    setBurstKey((k) => k + 1);
     setRefreshing(true);
     await reload();
     setRefreshing(false);
@@ -146,6 +156,9 @@ export default function ClosetScreen() {
 
       <ScrollView
         contentContainerStyle={s.content}
+        onScroll={(e) => { viewport.current.y = e.nativeEvent.contentOffset.y; }}
+        onLayout={(e) => { viewport.current.h = e.nativeEvent.layout.height; }}
+        scrollEventThrottle={32}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
       >
         {empty && (
@@ -167,6 +180,7 @@ export default function ClosetScreen() {
           </View>
         )}
         <Wardrobe items={shown} onPress={setSelected} freshIds={freshIds} theme={theme} />
+        {!!items?.length && <SeasonalPile season={season} active={focused} burstKey={burstKey} viewport={viewport} />}
       </ScrollView>
 
       <BottomCTA>
@@ -183,6 +197,7 @@ export default function ClosetScreen() {
         }}
         onRemove={remove}
       />
+
     </View>
   );
 }
