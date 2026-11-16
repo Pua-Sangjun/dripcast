@@ -209,7 +209,8 @@ const s = StyleSheet.create({
   block: { gap: space.md },
   // 가로 스크롤은 화면 끝까지 (부모 좌우 여백 상쇄)
   bleed: { marginHorizontal: -space.xl },
-  rod: { position: "absolute", top: 8, left: space.xl, right: space.xl, height: 3, borderRadius: radius.pill, backgroundColor: color.grey200 },
+  // 봉은 화면 끝까지: 옷이 가로로 스크롤돼도 보이는 옷걸이는 항상 봉에 걸려 있게
+  rod: { position: "absolute", top: 8, left: 0, right: 0, height: 3, backgroundColor: color.grey200 },
   row: { paddingHorizontal: space.xl, gap: space.md, alignItems: "flex-start" },
   hanging: { alignItems: "center", transformOrigin: "top" },
   hanger: { width: HANGER, height: HANGER, marginBottom: -6 },
