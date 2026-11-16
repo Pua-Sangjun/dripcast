@@ -127,7 +127,7 @@ const CHECK_SCHEMA = {
     best: { type: "STRING", enum: ["A", "B", "none"] },
     problems: {
       type: "ARRAY",
-      items: { type: "STRING", enum: ["shadow", "hanger", "background", "cut_off", "other"] },
+      items: { type: "STRING", enum: ["shadow", "hanger", "background", "person", "cut_off", "other"] },
       description: "problems of cutout A (empty if A is clean)",
     },
   },
@@ -154,7 +154,8 @@ async function checkCutouts(imgB64: string, mime: string, a: string, b: string |
   parts.push({
     text:
       "Pick the cutout that shows ONLY the main garment cleanly: no leftover shadow, no hanger or hook, " +
-      "no background patches, and nothing of the garment missing compared to the original " +
+      "no background patches, no person or body part (face, hair, skin, hands, legs), no other clothing or shoes, " +
+      "and nothing of the garment missing compared to the original " +
       "(sleeves, cuffs, collar, hems and contrast-colored parts must be intact). " +
       (b ? "If A and B are equally clean, pick A. " : "There is only A, so answer A or none. ") +
       "If none is clean, answer none.",
