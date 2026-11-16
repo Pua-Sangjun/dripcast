@@ -9,6 +9,8 @@ import { color, font, radius, space } from "./theme";
 // 깔끔한 바탕(흰 배경·얇은 선) + 귀여움은 작은 움직임으로
 const ITEM_W = 92;
 const HANGER = 30;
+const HANGER_HEAVY = 36; // 두꺼운 옷걸이는 어깨 폭이 넓음
+const WOOD = "#A9825C";
 
 type Theme = { rod: string; shelf: string };
 
@@ -66,6 +68,11 @@ function Rail({ label, items, onPress, freshIds, theme }: { label: string; items
   );
 }
 
+// 코트·무스탕·패딩처럼 무거운 아우터는 어깨가 처지지 않게 두꺼운 나무 옷걸이 (봄버처럼 애매한 건 두께로 판단)
+const HEAVY = /coat|mustang|shearling|puffer|padding|parka|코트|무스탕|시어링|패딩|파카/i;
+const isHeavy = (i: ClosetItem) =>
+  i.category === "outer" && (i.warmth >= 4 || HEAVY.test(`${i.tags.type ?? ""} ${i.tags.name_ko ?? ""}`));
+
 /** 옷걸이 + 옷. 나타날 때·누를 때 살랑 흔들림. 새 옷은 위에서 툭 떨어져 걸림 */
 function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: number; fresh?: boolean; onPress?: () => void }) {
   const [swing] = useState(() => new Animated.Value(1));
@@ -92,7 +99,11 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
   return (
     <Pressable onPress={press} disabled={!item} accessibilityRole="button" accessibilityLabel={item ? itemLabel(item) : undefined} accessible={!!item}>
       <Animated.View style={[s.hanging, { opacity, transform: [{ translateY }, { rotate }] }]}>
-        <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
+        {item && isHeavy(item) ? (
+          <SymbolView name="hanger" weight="heavy" tintColor={WOOD} size={HANGER_HEAVY} style={s.hangerHeavy} />
+        ) : (
+          <SymbolView name="hanger" tintColor={color.grey400} size={HANGER} style={s.hanger} />
+        )}
         {item ? (
           <Garment item={item} height={ITEM_W * 1.15} hanging />
         ) : (
@@ -214,6 +225,7 @@ const s = StyleSheet.create({
   row: { paddingHorizontal: space.xl, gap: space.md, alignItems: "flex-start" },
   hanging: { alignItems: "center", transformOrigin: "top" },
   hanger: { width: HANGER, height: HANGER, marginBottom: -6 },
+  hangerHeavy: { width: HANGER_HEAVY, height: HANGER_HEAVY, marginBottom: -8 },
   // 문구는 봉 아래(옷걸이 몸통 높이)에
   emptyRail: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingBottom: space.xs },
   emptyRailText: { marginTop: 18 },
