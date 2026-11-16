@@ -10,12 +10,14 @@
    처음이면 → 실루엣 고르기 → 앱
 
 [옷 등록]  closet.tsx (여러 장 선택 → 대기열에서 2장씩) → register-garment
-   ├─ 기기: iOS Vision으로 배경 제거 + 옷걸이 고리 잘라내기 (modules/background-remover)
+   ├─ 기기: iOS Vision으로 배경 제거 + 옷걸이 고리 잘라내기, 후보 A(그대로)·B(그림자까지 지움) (modules/background-remover)
+   ├─ A로 바로 옷장에 걸림 → 서버가 응답 뒤 백그라운드에서 Gemini로 검증해 B로 바꾸거나, 둘 다 별로면 AI 상품컷
    ├─ gemini-3.5-flash-lite : 구조화 JSON 태깅 (카테고리, 색, 두께, 포멀함, 디테일)
    └─ AI 상품컷(gemini-nano-banana-2.1)은 기본 꺼짐, 시크릿 PRODUCT_SHOT=on 으로 켬
 
 [오늘의 추천]  today.tsx → recommend-outfit
    ├─ 앱: 위치(expo-location) + 오늘 캘린더 일정 제목(expo-calendar) 전송
+   ├─ 고정 일정(마이 탭: 평일 학교·일요일 교회 등) + 체형(키·체격·어깨·다리, 남녀별 설명) 반영
    ├─ 기상청 단기예보: 오늘 최저/최고, 강수확률
    ├─ 규칙으로 후보 추리기
    │    · 기온 → 카테고리별 두께 범위
@@ -47,6 +49,8 @@ supabase/
   migrations/008_dressed.sql           코디 입힌 그림
   migrations/009_nickname.sql          닉네임
   migrations/010_identity_lookup.sql   소셜 계정 번호로 사용자 찾기 (카카오 웹훅용)
+  migrations/011_routines.sql          고정 일정
+  migrations/012_body.sql              키·체격·어깨·다리
   functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser)
   functions/register-garment/          태깅 (+ 선택: 상품컷)
   functions/recommend-outfit/          오늘의 추천
@@ -54,7 +58,8 @@ supabase/
   functions/delete-account/            회원 탈퇴
   functions/kakao-unlink/              카카오 연결 해제 웹훅 (verify_jwt = false)
 closet/                                Expo 앱 (SDK 58, expo-router)
-  modules/background-remover/          iOS Vision 배경 제거 네이티브 모듈
+  modules/background-remover/          iOS Vision 배경 제거 네이티브 모듈 (후보 2장)
+  modules/body-analyzer/               전신 사진 관절 비율 (어깨/골반, 다리/몸통), 사진은 기기 밖으로 안 나감
   src/app/_layout.tsx                  로그인 → 실루엣 고르기 → 탭
   src/app/today.tsx                    오늘의 추천
   src/app/closet.tsx                   옷장 (목록·여러 장 등록·사진 전환·수정·삭제)
@@ -118,12 +123,16 @@ npx expo start --dev-client                       # 이미 설치된 앱용 개�
 - 실기기 처음 설치 전: Xcode에서 실기기를 골라 한 번 실행(⌘R)해야 서명 프로필이 만들어짐
 - 무료 Apple 계정은 7일마다 다시 설치해야 함
 - 실기기는 Mac과 같은 와이파이여야 개발 서버에 붙음 (안 보이면 `http://<Mac IP>:8081` 직접 입력)
+- 핫스팟처럼 같은 네트워크가 아니면 `npx expo start --dev-client --tunnel ngrok`
+- 네이티브 모듈을 새로 추가하면 `cd ios && pod install` 후 다시 빌드 (`expo run:ios`가 건너뛸 때가 있음)
 - 배경 제거는 iOS 17 이상 기기에서만, 시뮬레이터는 카메라가 없으니 앨범으로 테스트
 - 추천은 상의·하의가 최소 1벌씩 있어야 동작
 
 ## 다음 단계
 - 출시: Apple Developer 가입 → Apple 로그인 켜기(탈퇴 시 Apple 토큰 철회 추가 필요) → TestFlight
 - 옷 안쪽에 겹친 옷걸이 철사 지우기: 온디바이스 세그멘테이션 모델
+- 체형 판정 기준값(`classifyBody`)을 실제 사용자 사진·고친 기록으로 다시 맞추기
+- 누끼 검증 결과(`tags.cutout_check`)로 실패율 측정
 - 태깅 일부를 온디바이스 분류 모델로 (확신 낮을 때만 Gemini)
 - 아침 알림: 밤에 `expo-background-task`로 다음 날 추천 미리 계산 → 로컬 알림
 - 홈 화면 위젯 (SwiftUI 위젯 타깃)
