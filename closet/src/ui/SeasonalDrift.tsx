@@ -100,7 +100,7 @@ export type Viewport = { y: number; h: number };
 const FALL_SPEED = 150; // 초당 떨어지는 거리(pt). 멀리서 떨어질수록 오래
 const KEEP = 30; // 묻혀서 남는 잎 최대 수 (넘으면 가장 오래된 잎부터 스르르 사라짐)
 // 옷장을 열거나 새로고침할 때 한꺼번에 떨어지는 잎 수. 이것만 떨어지고 멈춤
-// (실기기 측정: 6장 + 천천히 8장 = 25초 동안 CPU 평균 51%·최대 110%, 발열 한 단계 상승 → 4장만 짧게)
+// (끝없이 떨어지게 하면 옷장을 보는 내내 계산이 돌아서, 열 때 잠깐만)
 const BURST = 4;
 const SWAY_IN = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
 const swayOut = (a: number) => [0, a, 0, -a, 0, a, 0, -a, 0]; // 떨어지는 동안 좌우 두 번 왕복
@@ -153,15 +153,15 @@ function FallingLeaves({ season, active, burstKey, surface, viewport, pileY }: {
         kept.push(leaf);
         if (kept.length > KEEP) {
           const old = kept.shift()!;
-          Animated.timing(old.o, { toValue: 0, duration: 900, useNativeDriver: false })
+          Animated.timing(old.o, { toValue: 0, duration: 900, useNativeDriver: true })
             .start(() => alive && setLeaves((cur) => cur.filter((l) => l.id !== old.id)));
         }
       }
-      // 거리에 비례해 3~7초. JS 드라이버: 네이티브 드라이버는 이 화면에서 반영이 안 됨(시뮬레이터로 확인)
+      // 거리에 비례해 3~7초. 네이티브 드라이버: 움직임 계산을 화면 스레드에서 해서 JS가 매 프레임 일하지 않음
       const fall = Math.min(7000, Math.max(3000, ((leaf.end - leaf.start) / FALL_SPEED) * 1000));
       Animated.timing(leaf.t, still
-        ? { toValue: 1.15, duration: 1500, easing: Easing.linear, useNativeDriver: false }
-        : { toValue: 1, duration: fall, easing: Easing.linear, useNativeDriver: false })
+        ? { toValue: 1.15, duration: 1500, easing: Easing.linear, useNativeDriver: true }
+        : { toValue: 1, duration: fall, easing: Easing.linear, useNativeDriver: true })
         .start(() => !lands && remove()); // 묻히지 않은 잎은 끝나면 치움
     };
 
