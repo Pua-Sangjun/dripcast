@@ -16,12 +16,14 @@ export type RecItem = {
   product_path: string | null;
   cutout_path: string | null;
   imageUrl: string | null;
+  why?: string | null; // 이 옷을 고른 이유 (예전에 받아둔 추천에는 없음)
 };
 
 export type Recommendation = {
   outfit: { id: string; item_ids: string[]; reason: string };
   items: RecItem[];
   weather: { min: number; max: number; pop: number; rain: boolean };
+  schedules?: string[]; // 오늘 고정 일정 + 캘린더 일정 (예전에 받아둔 추천에는 없음)
   tip: string;
   /** 실루엣에 입힌 그림 (앱에서만 쓰는 값, dress-outfit 결과) */
   dressed?: { url: string; path: string };

@@ -156,28 +156,20 @@ export default function TodayScreen() {
       ) : (
         <>
           <ScrollView contentContainerStyle={s.content}>
-            <Weather rec={rec} />
+            <Situation rec={rec} />
             {/* 핵심 메시지를 먼저: 이유 → 옷 → 팁 */}
             {busy === "next" ? (
               <OutfitSkeleton />
             ) : (
               <>
                 <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
-                {profile && !dressFailed ? (
-                  <>
-                    <DressedLook rec={rec} profile={profile} />
-                    <ItemNames rec={rec} />
-                  </>
-                ) : (
-                  <>
-                    <Outfit rec={rec} />
-                    {!!profile && !!dressFailed && (
-                      <Pressable onPress={() => dress(rec)} hitSlop={8} accessibilityRole="button">
-                        <Text style={[font.caption, { textAlign: "center" }]}>{dressFailed} · 다시 입혀보기</Text>
-                      </Pressable>
-                    )}
-                  </>
+                {profile && !dressFailed && <DressedLook rec={rec} profile={profile} />}
+                {!!profile && !!dressFailed && (
+                  <Pressable onPress={() => dress(rec)} hitSlop={8} accessibilityRole="button">
+                    <Text style={[font.caption, { textAlign: "center" }]}>{dressFailed} · 다시 입혀보기</Text>
+                  </Pressable>
                 )}
+                <ItemList rec={rec} />
               </>
             )}
             {busy !== "next" && !!rec.tip && (
@@ -215,55 +207,63 @@ export default function TodayScreen() {
   );
 }
 
-function Weather({ rec }: { rec: Recommendation }) {
+// 기온 → 느낌 (아침·낮 따로 보여줌)
+const feel = (t: number) => (t <= 4 ? "추워요" : t <= 11 ? "쌀쌀해요" : t <= 16 ? "선선해요" : t <= 22 ? "포근해요" : t <= 27 ? "더워요" : "무더워요");
+
+/** 무엇을 보고 골랐는지: 아침·낮 기온과 느낌, 오늘 일정, 비 */
+function Situation({ rec }: { rec: Recommendation }) {
   const { min, max, pop, rain } = rec.weather;
+  const schedules = rec.schedules ?? []; // 예전에 받아둔 추천에는 일정 정보가 없음 → 아무것도 안 보여줌
   return (
-    <View style={s.weather}>
-      <Text style={font.heading}>{min}° / {max}°</Text>
+    <View style={s.situation}>
+      <View style={s.temps}>
+        <Temp label="아침" value={min} />
+        <View style={s.tempDivider} />
+        <Temp label="낮" value={max} />
+      </View>
       <View style={s.chips}>
-        <Chip label={`강수 ${pop}%`} />
-        {rain && <Chip label="비 예보" />}
-        {max - min >= 8 && <Chip label={`일교차 ${max - min}°`} />}
+        {schedules.slice(0, 3).map((t) => <Chip key={t} label={t} />)}
+        {rec.schedules?.length === 0 && <Chip label="일정 없는 날" />}
+        {rain ? <Chip label={`비 예보 ${pop}%`} /> : pop >= 30 && <Chip label={`강수 ${pop}%`} />}
       </View>
     </View>
   );
 }
 
-/** 실루엣 아래 옷 이름 목록 */
-function ItemNames({ rec }: { rec: Recommendation }) {
-  const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+function Temp({ label, value }: { label: string; value: number }) {
   return (
-    <View style={{ gap: space.sm }}>
-      {items.map((i) => (
-        <View key={i.id} style={{ flexDirection: "row", gap: space.md }}>
-          <Text style={[font.caption, { width: 40 }]}>{LABEL[i.category] ?? i.category}</Text>
-          <Text style={[font.label, { flex: 1 }]} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
-        </View>
-      ))}
+    <View style={{ flex: 1, gap: 2 }} accessible accessibilityLabel={`${label} ${value}도, ${feel(value)}`}>
+      <Text style={font.caption}>{label}</Text>
+      <Text style={font.heading}>{value}°</Text>
+      <Text style={[font.caption, { color: color.grey600 }]}>{feel(value)}</Text>
     </View>
   );
 }
 
-function Outfit({ rec }: { rec: Recommendation }) {
+/** 고른 옷: 내 옷 사진 + 고른 이유, 누르면 옷장에서 그 옷 상세 */
+function ItemList({ rec }: { rec: Recommendation }) {
   const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
   return (
-    <View style={s.grid}>
+    <View style={{ gap: space.sm }}>
       {items.map((i) => (
-        <View key={i.id} style={s.cell}>
-          <View style={s.imgBox}>
+        <Pressable
+          key={i.id}
+          onPress={() => router.navigate({ pathname: "/closet", params: { item: i.id } })}
+          style={({ pressed }) => [s.itemRow, pressed && { backgroundColor: color.grey100 }]}
+          accessibilityRole="button"
+          accessibilityLabel={`${LABEL[i.category] ?? ""} ${i.tags.name_ko ?? i.color}${i.why ? `, ${i.why}` : ""}`}
+        >
+          <View style={s.thumb}>
             {i.imageUrl && (
-              <Image
-                source={{ uri: i.imageUrl, cacheKey: shownPath(i) }}
-                cachePolicy="memory-disk"
-                contentFit="contain"
-                transition={150}
-                style={s.img}
-              />
+              <Image source={{ uri: i.imageUrl, cacheKey: shownPath(i) }} cachePolicy="memory-disk" contentFit="contain" transition={150} style={s.img} />
             )}
           </View>
-          <Text style={font.caption}>{LABEL[i.category] ?? i.category}</Text>
-          <Text style={font.label} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
-        </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={font.caption}>{LABEL[i.category] ?? i.category}</Text>
+            <Text style={font.label} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
+            {!!i.why && <Text style={[font.caption, { color: color.grey600 }]}>{i.why}</Text>}
+          </View>
+        </Pressable>
       ))}
     </View>
   );
@@ -278,16 +278,19 @@ function LoadingSkeleton() {
   );
 }
 
-/** 이유 한 줄 + 옷 3칸 자리 */
+/** 이유 한 줄 + 옷 3줄 자리 */
 function OutfitSkeleton() {
   return (
     <>
       <Skeleton style={{ width: "85%", height: 22 }} />
-      <View style={s.grid}>
+      <View style={{ gap: space.sm }}>
         {[0, 1, 2].map((n) => (
-          <View key={n} style={s.cell}>
-            <Skeleton style={{ width: "100%", aspectRatio: 1 }} />
-            <Skeleton style={{ width: "60%", height: 16 }} />
+          <View key={n} style={s.itemRow}>
+            <Skeleton style={s.thumb} />
+            <View style={{ flex: 1, gap: space.xs }}>
+              <Skeleton style={{ width: "30%", height: 14 }} />
+              <Skeleton style={{ width: "70%", height: 16 }} />
+            </View>
           </View>
         ))}
       </View>
@@ -298,11 +301,12 @@ function OutfitSkeleton() {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xl },
-  weather: { gap: space.sm },
-  chips: { flexDirection: "row", gap: space.xs },
-  grid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: space.lg },
-  cell: { width: "48%", gap: space.xs },
-  imgBox: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: color.surface, overflow: "hidden", marginBottom: space.xs },
+  situation: { gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },
+  temps: { flexDirection: "row", alignItems: "center" },
+  tempDivider: { width: 1, alignSelf: "stretch", backgroundColor: color.grey200, marginHorizontal: space.lg },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
+  itemRow: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.sm, borderRadius: radius.md },
+  thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: color.surface, overflow: "hidden" },
   img: { width: "100%", height: "100%" },
   tip: { padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50 },
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },

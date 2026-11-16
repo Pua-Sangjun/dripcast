@@ -8,8 +8,9 @@ import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
-import { FITS, SILHOUETTES, silhouetteImage, useProfile } from "../lib/profile";
+import { FITS, MOODS, SILHOUETTES, daysLabel, silhouetteImage, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
+import { RoutineSheet } from "../ui/RoutineSheet";
 import { ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
 
@@ -21,6 +22,7 @@ export default function MyScreen() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [cutout, setCutout] = useState<CutoutStats | null>(null);
   const [editingSilhouette, setEditingSilhouette] = useState(false);
+  const [editingRoutine, setEditingRoutine] = useState<number | "new" | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -137,6 +139,19 @@ export default function MyScreen() {
           <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingSilhouette(true)} />
         </Section>
 
+        {/* 캘린더에 안 적는 고정 일정 → 오늘의 추천에 반영 */}
+        <Section title="고정 일정">
+          {profile?.routines?.map((r, n) => (
+            <Row
+              key={n}
+              label={r.title}
+              value={`${daysLabel(r.days)} · ${MOODS.find((m) => m.key === r.mood)?.label ?? ""}`}
+              onPress={() => setEditingRoutine(n)}
+            />
+          ))}
+          <Row label="고정 일정 추가" onPress={() => setEditingRoutine("new")} muted />
+        </Section>
+
         {/* 계정 */}
         <Section title="계정">
           <Row label="로그아웃" onPress={logout} />
@@ -155,6 +170,8 @@ export default function MyScreen() {
         )}
 
       </ScrollView>
+
+      <RoutineSheet index={editingRoutine} onClose={() => setEditingRoutine(null)} />
 
       <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingSilhouette(false)}>
         <ProfileSetup

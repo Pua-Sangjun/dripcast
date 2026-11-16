@@ -53,10 +53,23 @@ function warmthRules(w: TodayWeather) {
 const FORMAL_KW = ["면접", "발표", "미팅", "회의", "결혼식", "상견례", "interview", "presentation"];
 const CASUAL_KW = ["헬스", "운동", "pt", "러닝", "등산", "gym", "workout"];
 
-function formalityRule(events: string[]): { range: Range; label: string } {
+// 캘린더에 안 적는 고정 일정 (profiles.routines, 마이 탭에서 등록)
+type Routine = { days: number[]; title: string; mood: "casual" | "usual" | "neat" };
+
+/** 오늘 요일(0=일)의 고정 일정. 앱이 쓴 값이라도 모양은 한 번 더 확인 */
+function todayRoutines(raw: unknown, dow: number): Routine[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((r): r is Routine =>
+    typeof r?.title === "string" && Array.isArray(r.days) && r.days.includes(dow) && ["casual", "usual", "neat"].includes(r.mood));
+}
+
+/** 캘린더의 특별한 일정이 먼저, 없으면 고정 일정 (둘 다 있으면 단정한 쪽) */
+function formalityRule(events: string[], routines: Routine[]): { range: Range; label: string } {
   const text = events.join(" ").toLowerCase();
   if (FORMAL_KW.some((k) => text.includes(k))) return { range: [4, 5], label: "포멀한 일정 있음" };
   if (CASUAL_KW.some((k) => text.includes(k))) return { range: [1, 3], label: "운동 일정 있음" };
+  if (routines.some((r) => r.mood === "neat")) return { range: [3, 5], label: "단정하게 입는 고정 일정" };
+  if (routines.some((r) => r.mood === "casual")) return { range: [1, 3], label: "편하게 입는 고정 일정" };
   return { range: [1, 4], label: "평범한 하루" };
 }
 
@@ -114,10 +127,22 @@ const PICK_SCHEMA = {
     bottom: { type: "STRING" },
     outer: { type: "STRING", nullable: true },
     shoes: { type: "STRING", nullable: true },
-    reason: { type: "STRING", description: "왜 이 조합인지 한국어 한 문장, 40자 이내, 해요체(~해요)로. 옷 이름 나열 금지" },
-    tip: { type: "STRING", description: "우산·겉옷 벗기 등 꼭 필요한 실용 팁만 한국어 한 문장 30자 이내 해요체, 특별히 없으면 빈 문자열" },
+    reason: { type: "STRING", description: "왜 이 조합인지 한국어 한 문장, 40자 이내, 해요체(~해요)로. 일정이 있으면 그 일정 이름을 꼭 넣기. 옷 이름 나열 금지" },
+    whys: {
+      type: "ARRAY",
+      description: "고른 옷마다 하나씩, 그 옷을 고른 이유",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          why: { type: "STRING", description: "한국어 한 문장 25자 이내 해요체. 기온 숫자·일정·다른 옷과의 색 조합 중 그 옷에 맞는 근거로. 옷 이름 반복 금지" },
+        },
+        required: ["id", "why"],
+      },
+    },
+    tip: { type: "STRING", description: "오늘 꼭 필요한 실용 팁 한국어 한 문장 35자 이내 해요체. 시간대와 기온 숫자를 넣어 구체적으로(예: 낮 2시쯤 18°라 재킷은 벗어도 돼요). 특별히 없으면 빈 문자열" },
   },
-  required: ["top", "bottom", "reason", "tip"],
+  required: ["top", "bottom", "reason", "whys", "tip"],
 };
 
 const brief = (i: Item) => ({
@@ -137,19 +162,49 @@ type Profile = {
   silhouette: "straight" | "wave" | "natural" | null;
   fit: "slim" | "regular" | "over";
   concerns: string[];
+  height_cm?: number | null;
+  build?: "slim" | "average" | "muscular" | "heavy" | null;
+  shoulders?: "narrow" | "average" | "broad" | null;
+  legs?: "short" | "average" | "long" | null;
+  routines?: unknown; // 모양 확인은 todayRoutines에서
 };
 
-const SILHOUETTE_GUIDE: Record<string, string> = {
-  straight: "단단한 실루엣(상체에 볼륨이 있고 탄탄함) → 깔끔한 정핏·심플한 디자인이 어울림, 부해 보이는 레이어링은 피하기",
-  wave: "부드러운 실루엣(상체가 가늘고 하체에 무게) → 짧은 기장 상의·하이웨이스트·가벼운 소재로 시선을 위로",
-  natural: "시원한 실루엣(어깨가 넓고 골격이 도드라짐, 팔다리가 김) → 여유 있는 오버핏·루즈한 실루엣이 어울림",
+const BODY_LABEL: Record<string, string> = {
+  slim: "마른 편", average: "보통", muscular: "근육형", heavy: "통통한 편",
+  narrow: "좁은 편", broad: "넓은 편", short: "짧은 편", long: "긴 편",
+};
+
+/** 키·체격·어깨·다리 중 아는 것만 "키 175cm, 체격 마른 편, 어깨 좁은 편" */
+function bodyLine(p: Profile) {
+  const parts = [
+    p.height_cm ? `키 ${p.height_cm}cm` : "",
+    p.build ? `체격 ${BODY_LABEL[p.build]}` : "",
+    p.shoulders ? `어깨 ${BODY_LABEL[p.shoulders]}` : "",
+    p.legs ? `다리 ${BODY_LABEL[p.legs]}` : "",
+  ].filter(Boolean);
+  return parts.length ? `실제 체형: ${parts.join(", ")}. 이 체형에 맞는 기장·핏·볼륨으로 골라.` : "";
+}
+
+// 같은 실루엣이라도 남녀 체형 특징과 스타일링 방향이 다름 (예: 하이웨이스트는 여성 공식)
+const SILHOUETTE_GUIDE: Record<Profile["body_set"], Record<string, string>> = {
+  female: {
+    straight: "단단한 실루엣(상체에 볼륨이 있고 탄탄함) → 깔끔한 정핏·심플한 디자인이 어울림, 부해 보이는 레이어링은 피하기",
+    wave: "부드러운 실루엣(상체가 가늘고 하체에 무게) → 짧은 기장 상의·하이웨이스트·가벼운 소재로 시선을 위로",
+    natural: "시원한 실루엣(어깨가 넓고 골격이 도드라짐, 팔다리가 김) → 여유 있는 오버핏·루즈한 실루엣이 어울림",
+  },
+  male: {
+    straight: "단단한 실루엣(상체가 두껍고 근육형) → 정핏 셔츠·니트로 깔끔하게, 상체에 볼륨을 더하는 두꺼운 레이어링은 피하기",
+    wave: "부드러운 실루엣(골격이 가늘고 어깨가 좁은 마른 편) → 도톰한 소재·레이어드·어깨선이 살아 있는 아우터로 상체에 볼륨, 너무 큰 오버핏은 피하기",
+    natural: "시원한 실루엣(어깨가 넓고 골격이 큼) → 여유 있는 오버핏·루즈핏, 린넨·워싱처럼 자연스러운 소재가 어울림",
+  },
 };
 const FIT_LABEL = { slim: "슬림핏", regular: "레귤러핏", over: "오버핏" } as const;
 
 function profileLines(profile: Profile | null, learnedFit: string | null) {
   if (!profile) return [];
   return [
-    profile.silhouette ? `체형: ${SILHOUETTE_GUIDE[profile.silhouette]}` : "",
+    profile.silhouette ? `체형: ${SILHOUETTE_GUIDE[profile.body_set]?.[profile.silhouette] ?? ""}` : "",
+    bodyLine(profile),
     `평소 선호하는 핏: ${FIT_LABEL[profile.fit]}`,
     profile.concerns.length ? `신경 쓰는 부분: ${profile.concerns.join(", ")}` : "",
     learnedFit ? `최근 실제로 입겠다고 고른 옷은 주로 '${learnedFit}' 핏이야. 이 경향을 존중해.` : "",
@@ -187,7 +242,7 @@ async function pickWithLLM(input: {
   const prompt = [
     `너는 ${who ? who + " " : ""}데일리룩 스타일리스트야. 아래 후보 옷들 중에서 오늘 입을 조합 하나를 골라.`,
     ...profileLines(input.profile, input.learnedFit),
-    `날씨: 최저 ${input.weather.min}도, 최고 ${input.weather.max}도, 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보 있음" : ""}`,
+    `날씨: 최저 ${input.weather.min}도(보통 아침 6~9시), 최고 ${input.weather.max}도(보통 오후 2~3시), 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보 있음" : ""}`,
     `일정: ${input.events.length ? input.events.join(", ") : "특별한 일정 없음"} (${input.formalityLabel})`,
     input.needOuter
       ? "아침저녁이 쌀쌀하거나 일교차가 커서 아우터는 반드시 골라. 낮에 벗어도 상의만으로 괜찮아야 해."
@@ -214,7 +269,10 @@ async function pickWithLLM(input: {
   if (!res.ok) throw new Error(`pick ${res.status}: ${await res.text()}`);
   const json = await res.json();
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
-  return JSON.parse(text) as { top: string; bottom: string; outer?: string | null; shoes?: string | null; reason: string; tip: string };
+  return JSON.parse(text) as {
+    top: string; bottom: string; outer?: string | null; shoes?: string | null;
+    reason: string; whys?: { id: string; why: string }[]; tip: string;
+  };
 }
 
 // LLM이 이상한 id를 주면 규칙 기반으로 대체
@@ -242,7 +300,7 @@ Deno.serve(async (req) => {
     const [itemsRes, logsRes, profileRes, acceptedRes] = await Promise.all([
       admin.from("items").select("*").eq("user_id", user.id),
       admin.from("wear_logs").select("item_id, worn_on").eq("user_id", user.id).gte("worn_on", since),
-      admin.from("profiles").select("body_set, silhouette, fit, concerns").eq("user_id", user.id).maybeSingle(),
+      admin.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines").eq("user_id", user.id).maybeSingle(),
       admin.from("outfits").select("item_ids").eq("user_id", user.id).eq("accepted", true).gte("created_at", monthAgo),
     ]);
     if (itemsRes.error) throw itemsRes.error;
@@ -269,7 +327,9 @@ Deno.serve(async (req) => {
 
     // 규칙으로 후보 추리기
     const w = warmthRules(weather);
-    const f = formalityRule(events);
+    const routines = todayRoutines((profileRes.data as Profile | null)?.routines, new Date(today).getUTCDay());
+    const f = formalityRule(events, routines);
+    const schedules = [...routines.map((r) => r.title), ...events]; // 고정 일정 + 캘린더 (화면 요약에도 씀)
     const cands: Record<string, Item[]> = {
       top: candidatesFor("top", items, w.top, f.range, recentlyWorn),
       bottom: candidatesFor("bottom", items, w.bottom, f.range, recentlyWorn),
@@ -284,7 +344,7 @@ Deno.serve(async (req) => {
     let pick: Awaited<ReturnType<typeof pickWithLLM>> | null = null;
     try {
       pick = await pickWithLLM({
-        weather, formalityLabel: f.label, events, needOuter: w.needOuter && cands.outer.length > 0,
+        weather, formalityLabel: f.label, events: schedules, needOuter: w.needOuter && cands.outer.length > 0,
         cands, avoidCombo: previousItemIds,
         profile: (profileRes.data as Profile | null) ?? null,
         learnedFit: learnedFitFrom((acceptedRes.data ?? []).map((o) => o.item_ids as string[]), items),
@@ -324,10 +384,11 @@ Deno.serve(async (req) => {
       // "정리된 사진" = 배경 지운 컷 우선, 없으면 AI 상품컷
       const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
       const { data } = await admin.storage.from("garments").createSignedUrl(path, 60 * 60);
-      return { ...i, imageUrl: data?.signedUrl ?? null };
+      const why = pick?.whys?.find((w) => w.id === i.id)?.why ?? null; // LLM이 못 골라 규칙으로 넣은 옷은 없음
+      return { ...i, imageUrl: data?.signedUrl ?? null, why };
     }));
 
-    return json({ outfit, items: withUrls, weather, tip: pick?.tip || fallbackTip });
+    return json({ outfit, items: withUrls, weather, schedules, tip: pick?.tip || fallbackTip });
   } catch (e) {
     console.error(e);
     // PostgrestError 등 Error가 아닌 객체도 메시지가 보이게

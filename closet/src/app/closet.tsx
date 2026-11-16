@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { SymbolView } from "expo-symbols";
 import {
@@ -13,7 +13,7 @@ import { messageOf } from "../lib/errors";
 import { confirm, toast, toastError } from "../lib/feedback";
 import { haptic } from "../lib/haptics";
 import { askPickPermission } from "../lib/permissions";
-import { BottomCTA, Button, Chip, ScreenTitle, Skeleton } from "../ui/components";
+import { BottomCTA, Button, Chip, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
 import { color, font, radius, space } from "../ui/theme";
 
@@ -43,13 +43,23 @@ export default function ClosetScreen() {
           setItems(list);
           // 배경 지운 컷이 없는 옷은 기기에서 하나씩 채워 넣기
           backfillCutouts(list, (next) => setItems((prev) => prev?.map((i) => (i.id === next.id ? next : i)) ?? prev));
+          return list;
         })
         .catch((e) => toastError(messageOf(e))),
     [],
   );
 
-  // 탭에 들어올 때마다 새로고침
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
+  // 탭에 들어올 때마다 새로고침.
+  // 오늘의 추천에서 옷을 누르면 /closet?item=<id>로 오고, 목록을 받은 뒤 그 옷 상세를 엶 (연 다음 주소에서 지움)
+  const { item: openId } = useLocalSearchParams<{ item?: string }>();
+  useFocusEffect(useCallback(() => {
+    reload().then((list) => {
+      if (!openId) return;
+      const found = list?.find((i) => i.id === openId);
+      if (found) setSelected(found);
+      router.setParams({ item: undefined });
+    });
+  }, [reload, openId]));
 
   // 등록이 끝날 때마다 목록 반영 후 완료된 작업 정리
   const doneCount = jobs.filter((j) => j.status === "done").length;
@@ -362,44 +372,6 @@ function ItemDetail(p: {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <View style={{ gap: space.sm }}>
-      <Text style={font.caption}>{label}</Text>
-      {children}
-    </View>
-  );
-}
-
-/** 하나만 고르는 칩 묶음 */
-function Choices<T extends string | number>({ options, value, onChange }: {
-  options: { key: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <View style={s.choices} accessibilityRole="radiogroup">
-      {options.map((o) => {
-        const on = o.key === value;
-        return (
-          <Pressable
-            key={String(o.key)}
-            onPress={() => {
-              haptic("selection");
-              onChange(o.key);
-            }}
-            style={[s.choice, on && s.choiceOn]}
-            accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
-          >
-            <Text style={[font.label, { fontSize: 14, color: on ? color.onPrimary : color.grey600 }]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xxl },
@@ -416,9 +388,6 @@ const s = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   editBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },
   input: { height: 52, borderRadius: radius.md, backgroundColor: color.grey50, paddingHorizontal: space.lg, fontSize: 17, color: color.text },
-  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  choice: { paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: color.grey100 },
-  choiceOn: { backgroundColor: color.primary },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
   segment: { flexDirection: "row", padding: 4, borderRadius: radius.md, backgroundColor: color.grey100 },
   segmentItem: { flex: 1, alignItems: "center", paddingVertical: space.sm, borderRadius: radius.sm },

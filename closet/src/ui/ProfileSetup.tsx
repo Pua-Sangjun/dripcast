@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  CONCERNS, FITS, SILHOUETTES, saveProfile, silhouetteImage,
-  type BodySet, type Fit, type Profile, type Silhouette,
+  BUILDS, CONCERNS, FITS, LEGS, SHOULDERS, SILHOUETTES, classifyBody, saveProfile, silhouetteImage,
+  type BodySet, type Build, type Fit, type Legs, type Profile, type Shoulders, type Silhouette,
 } from "../lib/profile";
+import { askPickPermission } from "../lib/permissions";
+import { analyzeBody } from "../../modules/body-analyzer/src";
 import { messageOf } from "../lib/errors";
 import { haptic } from "../lib/haptics";
 import { BottomCTA, Button } from "./components";
@@ -16,7 +19,7 @@ type Props = {
   onClose?: () => void; // 변경 모드에서만 (처음 시작 화면은 닫기 없음)
 };
 
-/** 처음 시작 화면 / 실루엣 변경: ① 실루엣 세트 → ② 나랑 비슷한 모습 → ③ 핏·신경 쓰이는 부분 */
+/** 처음 시작 화면 / 실루엣 변경: ① 실루엣 세트 → ② 나랑 비슷한 모습 → ③ 내 체형 → ④ 핏·신경 쓰이는 부분 */
 export function ProfileSetup({ initial, onDone, onClose }: Props) {
   const { top } = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
@@ -27,6 +30,11 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
   const [silhouette, setSilhouette] = useState<Silhouette | null | undefined>(initial ? initial.silhouette : undefined);
   const [fit, setFit] = useState<Fit>(initial?.fit ?? "regular");
   const [concerns, setConcerns] = useState<string[]>(initial?.concerns ?? []);
+  const [height, setHeight] = useState(initial?.height_cm ? String(initial.height_cm) : "");
+  const [build, setBuild] = useState<Build | null>(initial?.build ?? null);
+  const [shoulders, setShoulders] = useState<Shoulders | null>(initial?.shoulders ?? null);
+  const [legs, setLegs] = useState<Legs | null>(initial?.legs ?? null);
+  const heightCm = /^\d{3}$/.test(height) && +height >= 120 && +height <= 220 ? +height : null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,7 +43,11 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
     setSaving(true);
     setError(null);
     try {
-      await saveProfile({ body_set: bodySet, silhouette: silhouette ?? null, fit, concerns });
+      // 성별을 바꿨으면 다른 성별용 항목은 빼고 저장
+      await saveProfile({
+        body_set: bodySet, silhouette: silhouette ?? null, fit, concerns: concerns.filter((c) => CONCERNS[bodySet].includes(c)),
+        height_cm: heightCm, build, shoulders, legs,
+      });
       onDone();
     } catch (e) {
       setError(messageOf(e));
@@ -50,6 +62,7 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
   const TITLES = [
     ["어떤 모습으로 보여드릴까요?", "오늘의 코디를 입혀볼 실루엣이에요"],
     ["나랑 가장 비슷한 모습을 골라주세요", "정확하지 않아도 괜찮아요. 입을수록 맞춰갈게요"],
+    ["내 체형을 알려주세요", "모르는 건 비워둬도 괜찮아요"],
     ["평소 어떤 핏을 좋아하세요?", "추천할 때 참고할게요"],
   ];
 
@@ -60,7 +73,7 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
           <Pressable onPress={() => setStep(step - 1)} hitSlop={12} accessibilityRole="button"><Text style={font.label}>이전</Text></Pressable>
         ) : <View />}
         <View style={s.dots}>
-          {[0, 1, 2].map((n) => <View key={n} style={[s.dot, n === step && s.dotOn]} />)}
+          {[0, 1, 2, 3].map((n) => <View key={n} style={[s.dot, n === step && s.dotOn]} />)}
         </View>
         {onClose ? (
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button"><Text style={[font.label, { color: color.grey500 }]}>닫기</Text></Pressable>
@@ -87,7 +100,7 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
             <View style={s.row}>
               {SILHOUETTES.map((sil) => (
                 <Choice key={sil.key} width={cardW(3)} selected={silhouette === sil.key} onPress={() => setSilhouette(sil.key)}
-                  image={silhouetteImage(bodySet, sil.key)} label={sil.name} desc={sil.desc} small />
+                  image={silhouetteImage(bodySet, sil.key)} label={sil.name} desc={sil.desc[bodySet]} small />
               ))}
             </View>
             <Pressable onPress={() => setSilhouette(null)} style={[s.unsure, silhouette === null && s.unsureOn]}>
@@ -96,7 +109,17 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
           </>
         )}
 
-        {step === 2 && (
+        {step === 2 && bodySet && (
+          <BodyStep
+            bodySet={bodySet}
+            height={height} onHeight={setHeight} heightInvalid={!!height && !heightCm}
+            build={build} onBuild={setBuild}
+            shoulders={shoulders} onShoulders={setShoulders}
+            legs={legs} onLegs={setLegs}
+          />
+        )}
+
+        {step === 3 && bodySet && (
           <>
             <View style={s.chipRow}>
               {FITS.map((f) => (
@@ -106,7 +129,7 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
             <View style={{ gap: space.md }}>
               <Text style={font.label}>신경 쓰이는 부분이 있나요? <Text style={font.caption}>(선택)</Text></Text>
               <View style={[s.chipRow, { flexWrap: "wrap" }]}>
-                {CONCERNS.map((c) => (
+                {CONCERNS[bodySet].map((c) => (
                   <Pill key={c} label={c} selected={concerns.includes(c)} onPress={() => toggleConcern(c)} />
                 ))}
               </View>
@@ -117,16 +140,111 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
 
       {!!error && <Text style={s.error}>{error}</Text>}
       <BottomCTA>
-        {step < 2 ? (
+        {step < 3 ? (
           <Button
             label="다음"
             onPress={() => setStep(step + 1)}
-            disabled={step === 0 ? !bodySet : silhouette === undefined}
+            disabled={step === 0 ? !bodySet : step === 1 ? silhouette === undefined : !!height && !heightCm}
           />
         ) : (
           <Button label={initial ? "저장하기" : "시작하기"} onPress={finish} loading={saving} />
         )}
       </BottomCTA>
+    </View>
+  );
+}
+
+const BODY_ERROR = {
+  no_person: "사람을 찾지 못했어요. 정면에서 발끝까지 나오게 찍어주세요",
+  no_torso: "어깨와 골반이 다 보이게 정면으로 찍어주세요",
+  bad_image: "사진을 읽지 못했어요. 다른 사진으로 해볼까요?",
+  unsupported: "이 기기에서는 사진 분석을 할 수 없어요. 아래에서 직접 골라주세요",
+} as const;
+
+/** ③ 내 체형: 키·체격은 직접, 어깨·다리는 전신 사진을 기기에서 분석해 채우고 고칠 수 있게 */
+function BodyStep(p: {
+  bodySet: BodySet;
+  height: string; onHeight: (v: string) => void; heightInvalid: boolean;
+  build: Build | null; onBuild: (v: Build) => void;
+  shoulders: Shoulders | null; onShoulders: (v: Shoulders) => void;
+  legs: Legs | null; onLegs: (v: Legs) => void;
+}) {
+  const [analyzing, setAnalyzing] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const fromPhoto = async (camera: boolean) => {
+    if (!(await askPickPermission(camera ? "camera" : "photos"))) return;
+    const res = camera
+      ? await ImagePicker.launchCameraAsync({ quality: 1 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
+    if (res.canceled) return;
+    setAnalyzing(true);
+    const r = await analyzeBody(res.assets[0].uri);
+    setAnalyzing(false);
+    if ("error" in r) {
+      setNote(BODY_ERROR[r.error]);
+      haptic("error");
+      return;
+    }
+    const c = classifyBody(p.bodySet, r);
+    p.onShoulders(c.shoulders);
+    if (c.legs) p.onLegs(c.legs);
+    haptic("success");
+    const label = (list: { key: string; label: string }[], k: string) => list.find((x) => x.key === k)?.label;
+    setNote(
+      `어깨는 ${label(SHOULDERS, c.shoulders)}${c.legs ? `, 다리는 ${label(LEGS, c.legs)}` : ""}으로 보여요. 다르면 아래에서 고쳐주세요` +
+        (c.legs ? "" : "\n다리가 다 안 보여서 어깨만 알아봤어요"),
+    );
+  };
+
+  return (
+    <View style={{ gap: space.xl }}>
+      <View style={{ gap: space.sm }}>
+        <Text style={font.label}>키</Text>
+        <View style={s.heightRow}>
+          <TextInput
+            value={p.height}
+            onChangeText={(t) => p.onHeight(t.replace(/\D/g, "").slice(0, 3))}
+            placeholder="175"
+            placeholderTextColor={color.grey500}
+            keyboardType="number-pad"
+            style={s.heightInput}
+            accessibilityLabel="키 (센티미터)"
+          />
+          <Text style={font.label}>cm</Text>
+        </View>
+        {p.heightInvalid && <Text style={[font.caption, { color: color.danger }]}>120~220 사이로 적어주세요</Text>}
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <Text style={font.label}>체격</Text>
+        <View style={[s.chipRow, { flexWrap: "wrap" }]}>
+          {BUILDS.map((b) => <Pill key={b.key} label={b.label} selected={p.build === b.key} onPress={() => p.onBuild(b.key)} />)}
+        </View>
+      </View>
+
+      <View style={s.photoBox}>
+        <Text style={font.label}>전신 사진으로 어깨·다리 알아보기</Text>
+        <Text style={font.caption}>정면에서 발끝까지 나오게. 사진은 이 폰 안에서만 분석하고 어디에도 저장하지 않아요</Text>
+        <View style={s.chipRow}>
+          <Button label="사진 찍기" variant="secondary" onPress={() => fromPhoto(true)} disabled={analyzing} />
+          <Button label="앨범에서" variant="secondary" onPress={() => fromPhoto(false)} loading={analyzing} />
+        </View>
+        {!!note && <Text style={[font.body, { fontSize: 14 }]}>{note}</Text>}
+      </View>
+
+      <View style={{ gap: space.sm }}>
+        <Text style={font.label}>어깨</Text>
+        <View style={s.chipRow}>
+          {SHOULDERS.map((o) => <Pill key={o.key} label={o.label} selected={p.shoulders === o.key} onPress={() => p.onShoulders(o.key)} grow />)}
+        </View>
+      </View>
+      <View style={{ gap: space.sm }}>
+        <Text style={font.label}>다리</Text>
+        <View style={s.chipRow}>
+          {LEGS.map((o) => <Pill key={o.key} label={o.label} selected={p.legs === o.key} onPress={() => p.onLegs(o.key)} grow />)}
+        </View>
+      </View>
     </View>
   );
 }
@@ -199,4 +317,7 @@ const s = StyleSheet.create({
   pill: { paddingVertical: 12, paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: color.grey100 },
   pillOn: { backgroundColor: color.primary },
   error: { ...font.caption, color: color.danger, textAlign: "center", paddingHorizontal: space.xl },
+  heightRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  heightInput: { width: 96, height: 52, borderRadius: radius.md, backgroundColor: color.grey50, paddingHorizontal: space.lg, fontSize: 17, color: color.text },
+  photoBox: { gap: space.sm, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },
 });

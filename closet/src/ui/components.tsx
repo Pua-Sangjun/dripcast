@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
 
 /** 눌렀을 때 살짝 작아지는 버튼 */
@@ -94,6 +95,45 @@ export function Chip({ label }: { label: string }) {
   );
 }
 
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View style={{ gap: space.sm }}>
+      <Text style={font.caption}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+/** 칩 묶음. value가 배열이면 여러 개 고르기(누를 때마다 onChange로 토글은 부르는 쪽에서) */
+export function Choices<T extends string | number>({ options, value, onChange }: {
+  options: { key: T; label: string }[];
+  value: T | T[];
+  onChange: (v: T) => void;
+}) {
+  const multi = Array.isArray(value);
+  return (
+    <View style={s.choices} accessibilityRole={multi ? undefined : "radiogroup"}>
+      {options.map((o) => {
+        const on = multi ? value.includes(o.key) : o.key === value;
+        return (
+          <Pressable
+            key={String(o.key)}
+            onPress={() => {
+              haptic("selection");
+              onChange(o.key);
+            }}
+            style={[s.choice, on && s.choiceOn]}
+            accessibilityRole={multi ? "checkbox" : "radio"}
+            accessibilityState={multi ? { checked: on } : { selected: on }}
+          >
+            <Text style={[font.label, { fontSize: 14, color: on ? color.onPrimary : color.grey600 }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   btn: { height: 56, borderRadius: radius.md, alignItems: "center", justifyContent: "center", paddingHorizontal: space.lg },
   btnPrimary: { backgroundColor: color.primary },
@@ -102,4 +142,7 @@ const s = StyleSheet.create({
   cta: { flexDirection: "row", gap: space.sm, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, backgroundColor: color.bg },
   notice: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm, paddingHorizontal: space.xxl },
   chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey50 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  choice: { paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: color.grey100 },
+  choiceOn: { backgroundColor: color.primary },
 });
