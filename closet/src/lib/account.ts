@@ -23,7 +23,8 @@ export async function loadAccount(): Promise<Account> {
 
   return {
     provider: (identity?.provider as Provider | undefined) ?? null,
-    nickname: profile?.nickname ?? d.name ?? d.full_name ?? d.preferred_username ?? null,
+    // Apple은 identity_data에 이름이 없어서, 처음 로그인할 때 받아 user_metadata에 넣어 둔 이름까지 봄
+    nickname: profile?.nickname ?? d.name ?? d.full_name ?? d.preferred_username ?? user.user_metadata?.full_name ?? null,
     avatarUrl: d.avatar_url ?? d.picture ?? null,
   };
 }

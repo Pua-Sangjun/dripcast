@@ -164,7 +164,7 @@ export default function MyScreen() {
               </View>
             </View>
           ) : (
-            <Pressable style={s.profileRow} onPress={editNickname} accessibilityRole="button" accessibilityLabel={`${account.nickname ?? "이름 없음"}, 닉네임 바꾸기`}>
+            <Pressable style={s.profileRow} onPress={editNickname} accessibilityRole="button" accessibilityLabel={`${account.nickname ?? "닉네임 없음"}, 닉네임 정하기`}>
               {account.avatarUrl ? (
                 <Image source={{ uri: account.avatarUrl }} style={s.avatar} cachePolicy="memory-disk" />
               ) : (
@@ -175,7 +175,7 @@ export default function MyScreen() {
                 </View>
               )}
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={font.heading}>{account.nickname ?? "이름 없음"}</Text>
+                <Text style={[font.heading, !account.nickname && { color: color.grey500 }]}>{account.nickname ?? "닉네임을 정해주세요"}</Text>
                 <Text style={font.caption}>
                   {`${account.provider ? PROVIDER_NAME[account.provider] : "소셜"} 계정으로 로그인했어요`}
                 </Text>

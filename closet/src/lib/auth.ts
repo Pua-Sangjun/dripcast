@@ -76,10 +76,17 @@ async function signInWithApple(): Promise<SignInResult> {
   }
   try {
     const credential = await AppleAuthentication.signInAsync({
-      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
     });
     if (!credential.identityToken) throw failed("identityToken 없음");
-    return idTokenSignIn("apple", credential.identityToken);
+    const result = await idTokenSignIn("apple", credential.identityToken);
+    // Apple은 이름을 ID 토큰에 넣지 않고 처음 로그인할 때 한 번만 따로 줌 → 계정 정보에 저장해 둬야 마이페이지에 이름이 보임
+    const { familyName, givenName } = credential.fullName ?? {};
+    const name = /[가-힣]/.test(`${familyName ?? ""}${givenName ?? ""}`)
+      ? `${familyName ?? ""}${givenName ?? ""}` // 한국 이름은 성+이름 붙여서
+      : [givenName, familyName].filter(Boolean).join(" ");
+    if (name) await supabase.auth.updateUser({ data: { full_name: name } }).catch(() => {});
+    return result;
   } catch (e: any) {
     if (e?.code === "ERR_REQUEST_CANCELED") return "cancelled";
     throw e instanceof AppError ? e : failed(String(e));
