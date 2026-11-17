@@ -21,7 +21,8 @@ export function seasonOf(d = new Date(), temp?: { min: number; max: number }): S
 // 배경은 흰색 그대로, 봉·선반·아이콘 색만 살짝
 export const SEASON_THEME: Record<Season, { label: string; symbol: SymbolViewProps["name"]; rod: string; shelf: string; accent: string }> = {
   spring: { label: "봄", symbol: "camera.macro", rod: "#EBCFD6", shelf: "#FBF3F5", accent: "#C98A9A" },
-  summer: { label: "여름", symbol: "sun.max", rod: "#C9E0EA", shelf: "#F1F7FA", accent: "#5B9BB5" },
+  // 여름은 햇살 노랑: 푸른색이면 겨울과 겹치고 바닥(바다)과도 같은 색이라. 누런 노랑은 가을과 겹쳐서 맑은 레몬빛으로
+  summer: { label: "여름", symbol: "sun.max", rod: "#F3DE8A", shelf: "#FFF9E5", accent: "#E0A81E" },
   autumn: { label: "가을", symbol: "leaf", rod: "#E3CDB4", shelf: "#FAF5EF", accent: "#B07A45" },
   winter: { label: "겨울", symbol: "snowflake", rod: "#D2DAE6", shelf: "#F3F6FA", accent: "#6F86A6" },
 };
