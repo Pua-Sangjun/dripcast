@@ -5,8 +5,8 @@
 3. **코디 입히기**: 고른 실루엣에 오늘의 코디를 AI 그림으로
 
 ```
-[로그인]  카카오·Google 필수 (Apple은 유료 개발자 계정 생기면 켜기, closet/src/lib/auth.ts 주석)
-   └─ 카카오톡 앱 / iOS Google 창 → ID 토큰 → signInWithIdToken, 안 되면 웹 로그인
+[로그인]  카카오·Google·Apple 필수
+   └─ 카카오톡 앱 / iOS Google 창 / Apple 창 → ID 토큰 → signInWithIdToken, 안 되면 웹 로그인
    처음이면 → 실루엣 고르기 → 앱
 
 [옷 등록]  closet.tsx (여러 장 선택 → 대기열에서 2장씩) → register-garment
@@ -32,7 +32,7 @@
 [코디 입히기]  DressedLook.tsx → dress-outfit
    └─ 실루엣 + 옷 사진 → AI 그림, 같은 조합이면 예전 그림 재사용
 
-[마이]  my.tsx: 닉네임·실루엣 변경, 로그아웃, 회원 탈퇴(delete-account)
+[마이페이지]  my.tsx: 닉네임·실루엣·내 스타일·고정 일정, 아침 알림(기기 안 로컬 알림), 로그아웃, 회원 탈퇴(delete-account: 카카오·Apple 연결도 끊음)
 ```
 
 ## 구조
@@ -75,7 +75,8 @@ site/                                  홈페이지 (소개·개인정보처리�
 - Supabase 프로젝트 + `supabase login`
 - Gemini API 키 (Google AI Studio)
 - 기상청 단기예보 API 키: 공공데이터포털에서 "기상청_단기예보 조회서비스" 활용 신청 → **일반 인증키(Decoding)** 사용
-- 카카오 개발자 앱: 네이티브 앱 키, 어드민 키, OpenID Connect 켜기
+- Apple Developer(유료 팀, 번들 ID com.dripcast.ios): Sign in with Apple 키(.p8)
+- 카카오 개발자 앱: 네이티브 앱 키(iOS 번들 ID 등록), 어드민 키, OpenID Connect 켜기
 - Google Cloud OAuth 클라이언트: 웹용 + iOS용
 
 ## 세팅
@@ -85,6 +86,7 @@ site/                                  홈페이지 (소개·개인정보처리�
 supabase link --project-ref <ref>
 supabase db push
 supabase secrets set GEMINI_API_KEY=... KMA_SERVICE_KEY=... KAKAO_ADMIN_KEY=...
+supabase secrets set APPLE_TEAM_ID=... APPLE_KEY_ID=... APPLE_CLIENT_ID=com.dripcast.ios APPLE_PRIVATE_KEY="$(cat AuthKey_<KEY_ID>.p8)"  # 탈퇴 시 Apple 토큰 철회
 supabase functions deploy register-garment
 supabase functions deploy recommend-outfit
 supabase functions deploy dress-outfit
@@ -92,7 +94,7 @@ supabase functions deploy delete-account
 supabase functions deploy kakao-unlink
 ```
 대시보드에서 할 것
-- Authentication → Providers: **Kakao**, **Google** 켜기 (Google Client IDs에 웹·iOS 둘 다)
+- Authentication → Providers: **Kakao**, **Google**, **Apple** 켜기 (Google Client IDs에 웹·iOS 둘 다, Apple Client IDs에 번들 ID)
 - Authentication → URL Configuration → Redirect URLs에 `closet://**`
 - 카카오 콘솔 → 웹훅 → 연결 해제 웹훅에 `kakao-unlink` 함수 주소
 
@@ -121,8 +123,7 @@ npx expo run:ios                                  # 시뮬레이터
 npx expo run:ios --device <UDID>                  # 실기기 (케이블 연결, 개발자 모드 켜기)
 npx expo start --dev-client                       # 이미 설치된 앱용 개발 서버만
 ```
-- 실기기 처음 설치 전: Xcode에서 실기기를 골라 한 번 실행(⌘R)해야 서명 프로필이 만들어짐
-- 무료 Apple 계정은 7일마다 다시 설치해야 함
+- 서명 프로필이 없으면 `expo run:ios`가 멈춤 → `cd ios && xcodebuild -workspace dripcast.xcworkspace -scheme dripcast -destination id=<UDID> -allowProvisioningUpdates build`
 - 실기기는 Mac과 같은 와이파이여야 개발 서버에 붙음 (안 보이면 `http://<Mac IP>:8081` 직접 입력)
 - 핫스팟처럼 같은 네트워크가 아니면 `npx expo start --dev-client --tunnel ngrok`
 - 네이티브 모듈을 새로 추가하면 `cd ios && pod install` 후 다시 빌드 (`expo run:ios`가 건너뛸 때가 있음)
@@ -130,11 +131,11 @@ npx expo start --dev-client                       # 이미 설치된 앱용 개�
 - 추천은 상의·하의가 최소 1벌씩 있어야 동작
 
 ## 다음 단계
-- 출시: Apple Developer 가입 → Apple 로그인 켜기(탈퇴 시 Apple 토큰 철회 추가 필요) → TestFlight
+- 출시: 유료 앱 계약(App Store Connect → 비즈니스) 동의 → TestFlight
 - 옷 안쪽에 겹친 옷걸이 철사 지우기: 온디바이스 세그멘테이션 모델
 - 체형 판정 기준값(`classifyBody`)을 실제 사용자 사진·고친 기록으로 다시 맞추기
 - 누끼 검증 결과(`tags.cutout_check`)로 실패율 측정
 - 태깅 일부를 온디바이스 분류 모델로 (확신 낮을 때만 Gemini)
-- 아침 알림: 밤에 `expo-background-task`로 다음 날 추천 미리 계산 → 로컬 알림
+- 아침 알림에 그날 코디 넣기: 밤에 `expo-background-task`로 다음 날 추천 미리 계산
 - 홈 화면 위젯 (SwiftUI 위젯 타깃)
 - `outfits.accepted` 데이터로 취향 반영 (자주 거절되는 조합 피하기)

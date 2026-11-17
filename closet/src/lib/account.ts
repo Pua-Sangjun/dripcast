@@ -52,8 +52,9 @@ export async function loadStats(): Promise<Stats> {
 }
 
 /** 회원 탈퇴: 서버에서 사진·기록·계정 삭제 → 로그인 화면으로 */
-export async function deleteAccount() {
-  const { error } = await supabase.functions.invoke("delete-account", { body: {} });
+/** appleCode: Apple 로그인 사용자면 탈퇴 직전 받은 일회용 코드 (서버가 Apple 연결을 끊는 데 씀) */
+export async function deleteAccount(appleCode?: string) {
+  const { error } = await supabase.functions.invoke("delete-account", { body: { appleCode } });
   if (error) throw await toAppError(error);
   await AsyncStorage.clear().catch(() => {}); // 오늘 추천 캐시 등
   await supabase.auth.signOut({ scope: "local" }).catch(() => {}); // → 로그인 화면으로

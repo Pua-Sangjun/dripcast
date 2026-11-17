@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { deleteAccount, loadAccount, loadStats, updateNickname, type Account, type Stats } from "../lib/account";
-import { signOut } from "../lib/auth";
+import { appleRevokeCode, signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
@@ -130,7 +130,15 @@ export default function MyScreen() {
       confirmLabel: "탈퇴하기",
       destructive: true,
     });
-    if (ok) deleteAccount().catch((e) => toastError(messageOf(e)));
+    if (!ok) return;
+    try {
+      // Apple 로그인 사용자는 Apple 창에서 한 번 더 확인 → 그 코드로 서버가 Apple 연결까지 끊음 (취소하면 탈퇴 안 함)
+      const appleCode = account?.provider === "apple" ? await appleRevokeCode() : undefined;
+      if (appleCode === null) return;
+      await deleteAccount(appleCode);
+    } catch (e) {
+      toastError(messageOf(e));
+    }
   };
 
   const silhouetteName = profile

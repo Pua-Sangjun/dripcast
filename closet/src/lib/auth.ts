@@ -1,16 +1,17 @@
 // 소셜 로그인 (로그인 필수)
 // 카카오·Google: 네이티브 로그인(카카오톡 앱 / iOS Google 창) → ID 토큰, 네이티브를 못 쓰면 웹 로그인
-// Apple: 준비 중 (켜는 방법은 signInWithApple 주석)
+// Apple: iOS 기본 Apple 로그인 창 → ID 토큰 (다른 소셜 로그인이 있으면 앱스토어 심사상 필수)
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
+import * as AppleAuthentication from "expo-apple-authentication";
 import { supabase } from "./supabase";
 import { AppError } from "./errors";
 import { nativeIdToken } from "./nativeLogin";
 
 export type Provider = "kakao" | "google" | "apple";
 
-// Apple 로그인은 유료 Apple Developer 계정이 있어야 동작
-export const APPLE_LOGIN_ENABLED = false;
+// Apple 로그인은 유료 Apple Developer 계정이 있어야 동작 (유료 팀으로 서명하면서 켬)
+export const APPLE_LOGIN_ENABLED = true;
 
 // Supabase 대시보드 Auth → URL Configuration의 Redirect URLs에 closet://** 등록 필요
 const redirectTo = Linking.createURL("auth-callback");
@@ -69,10 +70,36 @@ export async function signInWith(provider: Provider): Promise<SignInResult> {
   return webSignIn(provider);
 }
 
-// expo-apple-authentication은 설치만 돼 있어도 Expo가 Apple 로그인 권한을 넣어서 무료 팀 실기기 빌드가 막힘 → 유료 계정 전까지 뺌
-// 켜는 법: npx expo install expo-apple-authentication → 이 함수를 git 3932549 버전으로 복구 → APPLE_LOGIN_ENABLED = true
 async function signInWithApple(): Promise<SignInResult> {
-  throw new AppError("unknown", "Apple 로그인은 준비 중이에요");
+  if (!APPLE_LOGIN_ENABLED || !(await AppleAuthentication.isAvailableAsync())) {
+    throw new AppError("unknown", "Apple 로그인은 준비 중이에요");
+  }
+  try {
+    const credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
+    });
+    if (!credential.identityToken) throw failed("identityToken 없음");
+    return idTokenSignIn("apple", credential.identityToken);
+  } catch (e: any) {
+    if (e?.code === "ERR_REQUEST_CANCELED") return "cancelled";
+    throw e instanceof AppError ? e : failed(String(e));
+  }
+}
+
+/**
+ * 탈퇴 전에 Apple 연결 끊기용 일회용 코드 받기 (Apple 로그인 사용자만, 심사 필수).
+ * 저장해 둔 토큰이 없어서 탈퇴할 때 Apple 창으로 한 번 더 확인받고, 서버가 이 코드로 토큰을 받아 바로 철회함
+ * null = 사용자가 취소
+ */
+export async function appleRevokeCode(): Promise<string | null> {
+  try {
+    const credential = await AppleAuthentication.signInAsync({ requestedScopes: [] });
+    if (!credential.authorizationCode) throw failed("authorizationCode 없음");
+    return credential.authorizationCode;
+  } catch (e: any) {
+    if (e?.code === "ERR_REQUEST_CANCELED") return null;
+    throw e instanceof AppError ? e : failed(String(e));
+  }
 }
 
 /** 로그아웃 → 로그인 화면으로 */
