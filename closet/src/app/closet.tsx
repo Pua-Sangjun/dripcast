@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -9,19 +9,19 @@ import {
   type ClosetItem, type ItemEdit,
 } from "../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
+import { NAME_MAX, fetchProductPage, productName, productPage } from "../lib/registerGarment";
 import { messageOf } from "../lib/errors";
 import { confirm, toast, toastError } from "../lib/feedback";
 import { haptic } from "../lib/haptics";
 import { askPickPermission } from "../lib/permissions";
-import { BottomCTA, Button, Chip, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
+import { ItemFacts } from "../ui/ItemFacts";
+import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
 import { SEASON_THEME, inSeason, seasonOf } from "../lib/season";
 import { loadTodayRec } from "../lib/recommend";
 import { color, font, radius, space } from "../ui/theme";
 
-const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해요", "아주 두꺼워요"];
-const FORMALITY = ["", "아주 캐주얼", "캐주얼", "세미 캐주얼", "단정해요", "포멀해요"];
 const MAX_PICK = 10;
 
 export default function ClosetScreen() {
@@ -105,7 +105,7 @@ export default function ClosetScreen() {
     setRefreshing(false);
   };
 
-  const pick = async (fromCamera: boolean) => {
+  const pick = async (fromCamera: boolean, title?: string) => {
     const left = (await remainingToday()) - pending.filter((j) => j.status !== "failed").length;
     if (left <= 0) {
       toast("오늘은 여기까지 추가할 수 있어요. 내일 또 넣어주세요", "info");
@@ -118,13 +118,31 @@ export default function ClosetScreen() {
       : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ["images"],
           quality: 1,
-          allowsMultipleSelection: true,
+          allowsMultipleSelection: !title, // 상품명을 적었으면 그 옷 사진 한 장만
           orderedSelection: true,
-          selectionLimit: Math.min(MAX_PICK, left),
+          selectionLimit: title ? 1 : Math.min(MAX_PICK, left),
         });
     if (res.canceled) return;
-    enqueue(res.assets.map((a) => a.uri));
+    enqueue(res.assets.map((a) => a.uri), title);
   };
+
+  // 링크면 상품 페이지의 사진·이름으로 바로 등록, 상품명이면 앨범에서 사진 한 장을 골라 그 이름으로
+  const addByText = () =>
+    Alert.prompt("링크나 상품명으로 추가", "상품 링크를 붙여넣으면 사진과 이름을 가져와요.\n상품명만 적으면 사진은 앨범에서 골라요.", async (text) => {
+      const input = text.trim();
+      if (!input) return;
+      if (!/^https?:\/\//i.test(input)) return pick(false, input);
+      if ((await remainingToday()) - pending.filter((j) => j.status !== "failed").length <= 0) {
+        toast("오늘은 여기까지 추가할 수 있어요. 내일 또 넣어주세요", "info");
+        return;
+      }
+      try {
+        const page = await fetchProductPage(input);
+        enqueue([page.uri], page.title);
+      } catch (e) {
+        toastError(messageOf(e));
+      }
+    });
 
   // 시트 위에 시트를 못 띄우므로: 상세를 닫고 → 확인 시트 → 취소하면 상세를 다시 열기
   const remove = (item: ClosetItem) => {
@@ -168,7 +186,14 @@ export default function ClosetScreen() {
       <ScreenTitle
         title="옷장"
         subtitle={shown ? `${theme.label} 옷장 · ${shown.length}벌` : " "}
-        right={<SymbolView name={theme.symbol} tintColor={theme.accent} size={26} accessibilityLabel={`${theme.label} 옷장`} />}
+        right={
+          <View style={s.titleRight}>
+            <Pressable onPress={addByText} hitSlop={12} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
+              <SymbolView name="link" tintColor={color.grey600} size={22} />
+            </Pressable>
+            <SymbolView name={theme.symbol} tintColor={theme.accent} size={26} accessibilityLabel={`${theme.label} 옷장`} />
+          </View>
+        }
       />
 
       <ScrollView
@@ -284,6 +309,13 @@ function ItemDetail(p: {
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState<{ key: string; uri: string; cacheKey: string } | null>(null);
   const [draft, setDraft] = useState<ItemEdit | null>(null); // null = 보기, 값 = 고치는 중
+  const nameFromLink = async (url: string) => {
+    setDraft((d) => d && { ...d, name: "" });
+    setError(null);
+    const title = (await productPage(url))?.title;
+    if (title) setDraft((d) => d && { ...d, name: productName(title) });
+    else setError("링크에서 상품명을 찾지 못했어요. 직접 적어주세요");
+  };
 
   // 썸네일을 먼저 보여주고, 원본 크기 이미지가 오면 교체
   const fullKey = `${item.id}:${shownPath(item)}`; // 서버가 컷을 상품컷으로 바꿔도 다시 받게 경로 기준
@@ -349,10 +381,10 @@ function ItemDetail(p: {
             <Field label="이름">
               <TextInput
                 value={draft.name}
-                onChangeText={(name) => setDraft({ ...draft, name })}
-                placeholder={item.color}
+                // 상품 링크를 붙여넣으면 그 상품명으로 바꿔 줌 (길이 제한은 여기서: maxLength면 붙여넣은 링크가 잘림)
+                onChangeText={(name) => (/^https?:\/\//i.test(name.trim()) ? nameFromLink(name.trim()) : setDraft({ ...draft, name: name.slice(0, NAME_MAX) }))}
+                placeholder="이름이나 상품 링크"
                 placeholderTextColor={color.grey500}
-                maxLength={30}
                 returnKeyType="done"
                 style={s.input}
                 accessibilityLabel="이름"
@@ -375,6 +407,16 @@ function ItemDetail(p: {
                 onChange={(formality) => setDraft({ ...draft, formality })}
               />
             </Field>
+            {/* 배경 제거가 잘못됐을 때만 쓰는 비상구라 고치기 안에. 누르면 바로 바뀌고 위 사진이 미리보기 */}
+            {hasCleanPhoto(item) && (
+              <Field label="옷장에 보일 사진">
+                <Choices
+                  options={[{ key: "product" as const, label: "배경 지운 사진" }, { key: "original" as const, label: "찍은 사진 그대로" }]}
+                  value={item.display}
+                  onChange={change}
+                />
+              </Field>
+            )}
           </View>
         ) : (
           <>
@@ -385,31 +427,7 @@ function ItemDetail(p: {
                 <Text style={[font.caption, { color: color.grey600, fontWeight: "600" }]}>고치기</Text>
               </Pressable>
             </View>
-            <View style={s.chips}>
-              <Chip label={CATEGORIES.find((c) => c.key === item.category)?.label ?? item.category} />
-              <Chip label={item.color} />
-              <Chip label={WARMTH[item.warmth] ?? `두께 ${item.warmth}`} />
-              <Chip label={FORMALITY[item.formality] ?? `포멀 ${item.formality}`} />
-            </View>
-
-            {hasCleanPhoto(item) && (
-              <View style={s.segment} accessibilityRole="tablist">
-                {(["product", "original"] as const).map((d) => (
-                  <Pressable
-                    key={d}
-                    style={[s.segmentItem, item.display === d && s.segmentOn]}
-                    onPress={() => change(d)}
-                    disabled={busy}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: item.display === d }}
-                  >
-                    <Text style={[font.label, { fontSize: 14, color: item.display === d ? color.text : color.grey500 }]}>
-                      {d === "product" ? "정리된 사진" : "원본"}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            <ItemFacts item={item} categoryLabel={CATEGORIES.find((c) => c.key === item.category)?.label ?? item.category} />
           </>
         )}
         {/* 시트 위라 토스트가 가려져서 오류는 여기 */}
@@ -435,6 +453,7 @@ function ItemDetail(p: {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
+  titleRight: { flexDirection: "row", alignItems: "center", gap: space.lg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xxl },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   cell: { width: "31.8%", gap: space.xs },
@@ -449,8 +468,4 @@ const s = StyleSheet.create({
   titleRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   editBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },
   input: { height: 52, borderRadius: radius.md, backgroundColor: color.grey50, paddingHorizontal: space.lg, fontSize: 17, color: color.text },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
-  segment: { flexDirection: "row", padding: 4, borderRadius: radius.md, backgroundColor: color.grey100 },
-  segmentItem: { flex: 1, alignItems: "center", paddingVertical: space.sm, borderRadius: radius.sm },
-  segmentOn: { backgroundColor: color.bg },
 });
