@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Image as RNImage, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View, AppState, Alert, Animated } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -8,9 +8,10 @@ import { appleRevokeCode, signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
-import { ALARM_TIMES, alarmLabel, loadAlarm, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
+import { ALARM_TIMES, DEFAULT_ALARM, alarmLabel, loadAlarm, notificationsAllowed, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
 import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../lib/profile";
 import { BottomSheet } from "../ui/BottomSheet";
+import { openNotificationSettings } from "../../modules/app-settings/src";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { RoutineSheet } from "../ui/RoutineSheet";
 import { Choices, ScreenTitle, Skeleton } from "../ui/components";
@@ -28,25 +29,42 @@ export default function MyScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
 
-  // 아침 알림 (기기마다 따로). 시각을 고르면 바로 적용하고 닫음
+  // 아침 알림: 토글로 켜고 끄고, 시각은 따로 고름 (고르면 바로 적용하고 닫음)
   const [alarm, setAlarmState] = useState<AlarmTime | null>(null);
   const [editingAlarm, setEditingAlarm] = useState(false);
   useEffect(() => {
     loadAlarm().then(setAlarmState).catch(() => {});
   }, []);
-  const chooseAlarm = async (key: string) => {
-    const next = key === "off" ? null : ALARM_TIMES.find((t) => alarmLabel(t) === key) ?? null;
-    setEditingAlarm(false);
+  // 설정 앱에서 알림 권한을 끌 수 있어서, 이 화면이 다시 보이거나 앱이 앞으로 올 때마다 확인
+  const [allowed, setAllowed] = useState(true);
+  useFocusEffect(useCallback(() => {
+    notificationsAllowed().then(setAllowed);
+    const sub = AppState.addEventListener("change", (s) => s === "active" && notificationsAllowed().then(setAllowed));
+    return () => sub.remove();
+  }, []));
+  const alarmOn = !!alarm && allowed; // 토글은 "실제로 알림이 오는지" 그대로 (설정에서 꺼져 있으면 꺼짐)
+  const applyAlarm = async (next: AlarmTime | null) => {
     try {
       if (!(await setAlarm(next))) {
-        toast("설정 앱에서 dripcast 알림을 허용해주세요", "info");
+        // iOS는 설정에서 끈 알림 권한을 앱이 다시 물어볼 수 없어서, 켜는 곳(설정)으로 한 번 안내
+        Alert.alert("알림을 허용해 주세요", "설정에서 dripcast 알림을 켜면 아침마다 오늘 입을 옷을 알려드려요", [
+          { text: "취소", style: "cancel" },
+          { text: "설정 열기", onPress: () => openNotificationSettings() }, // dripcast 알림 화면으로 바로
+        ]);
         return;
       }
       setAlarmState(next);
+      if (next) setAllowed(true);
       toast(next ? `매일 ${alarmLabel(next)}에 알려드릴게요` : "아침 알림을 껐어요");
     } catch (e) {
       toastError(messageOf(e));
     }
+  };
+  const toggleAlarm = (on: boolean) => applyAlarm(on ? alarm ?? DEFAULT_ALARM : null); // 처음 켜면 7:30
+  const chooseAlarm = (key: string) => {
+    setEditingAlarm(false);
+    const next = ALARM_TIMES.find((t) => alarmLabel(t) === key);
+    if (next) applyAlarm(next);
   };
 
   const reload = useCallback(
@@ -221,7 +239,8 @@ export default function MyScreen() {
         </Section>
 
         <Section title="알림">
-          <Row label="아침 알림" value={alarm ? `매일 ${alarmLabel(alarm)}` : "꺼짐"} onPress={() => setEditingAlarm(true)} />
+          <ToggleRow label="아침 알림" value={alarmOn} onChange={toggleAlarm} />
+          {alarmOn && <Row label="알림 시각" value={alarmLabel(alarm!)} onPress={() => setEditingAlarm(true)} />}
         </Section>
 
         {/* 계정 */}
@@ -252,11 +271,11 @@ export default function MyScreen() {
 
       <BottomSheet visible={editingAlarm} onClose={() => setEditingAlarm(false)}>
         <View style={s.alarmSheet}>
-          <Text style={font.heading}>아침 알림</Text>
+          <Text style={font.heading}>알림 시각</Text>
           <Text style={[font.body, { color: color.grey600 }]}>매일 이 시간에 오늘 입을 옷을 알려드려요</Text>
           <Choices
-            options={[...ALARM_TIMES.map((t) => ({ key: alarmLabel(t), label: alarmLabel(t) })), { key: "off", label: "끄기" }]}
-            value={alarm ? alarmLabel(alarm) : "off"}
+            options={ALARM_TIMES.map((t) => ({ key: alarmLabel(t), label: alarmLabel(t) }))}
+            value={alarm ? alarmLabel(alarm) : ""}
             onChange={chooseAlarm}
           />
         </View>
@@ -295,6 +314,33 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+/**
+ * 켜고 끄는 줄. iOS 기본 토글(Switch)은 iOS 26에서 크기가 바뀌었는데 React Native가 예전 크기로 자리를 잡아
+ * 줄 위쪽으로 밀려 그려짐 → 크기를 직접 정한 토글. 줄 전체를 눌러도 바뀜
+ */
+function ToggleRow({ label, value, onChange }: { label: string; value: boolean; onChange: (on: boolean) => void }) {
+  const [x] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    Animated.spring(x, { toValue: value ? 1 : 0, useNativeDriver: true, stiffness: 320, damping: 26 }).start();
+  }, [value, x]);
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      style={s.row}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={label}
+    >
+      <Text style={[font.label, { flex: 1, fontWeight: "500", color: color.text }]}>{label}</Text>
+      <View style={[s.track, { backgroundColor: value ? color.primary : color.grey200 }]}>
+        <Animated.View style={[s.thumb, { transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, TRACK_W - THUMB - 4] }) }] }]} />
+      </View>
+    </Pressable>
+  );
+}
+const TRACK_W = 48;
+const THUMB = 24;
+
 function Row({ label, value, onPress, muted }: { label: string; value?: string; onPress: () => void; muted?: boolean }) {
   return (
     <Pressable
@@ -324,5 +370,7 @@ const s = StyleSheet.create({
   stat: { flex: 1, padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50, gap: space.xs },
   section: { borderRadius: radius.md, backgroundColor: color.grey50, overflow: "hidden" },
   row: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingHorizontal: space.lg, height: 54 },
+  track: { width: TRACK_W, height: THUMB + 4, borderRadius: (THUMB + 4) / 2, padding: 2 },
+  thumb: { width: THUMB, height: THUMB, borderRadius: THUMB / 2, backgroundColor: "#FFFFFF", shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } },
   devText: { padding: space.lg },
 });

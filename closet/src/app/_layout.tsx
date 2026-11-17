@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router/tabs";
 import { SymbolView } from "expo-symbols";
 import * as SplashScreen from "expo-splash-screen";
@@ -9,6 +9,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { LoginScreen } from "../ui/Login";
 import { loadProfile, useProfile } from "../lib/profile";
+import { syncAlarmPermission } from "../lib/morningAlarm";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { SplashOverlay } from "../ui/SplashOverlay";
 import { FeedbackHost } from "../ui/FeedbackHost";
@@ -56,6 +57,14 @@ export default function RootLayout() {
     });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  // 앱이 앞으로 올 때마다(설정 앱에서 돌아올 때 포함) 알림 권한을 서버의 아침 알림과 맞춤
+  useEffect(() => {
+    if (!userId) return;
+    syncAlarmPermission().catch(() => {});
+    const sub = AppState.addEventListener("change", (s) => s === "active" && syncAlarmPermission().catch(() => {}));
+    return () => sub.remove();
+  }, [userId]);
 
   // 아침 알림을 누르면 오늘의 추천으로 (앱을 새로 켜면 원래 첫 화면이 오늘의 추천이라, 다른 탭에 있던 경우만 해당)
   useEffect(() => {
