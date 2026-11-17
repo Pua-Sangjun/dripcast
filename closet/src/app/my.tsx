@@ -123,7 +123,10 @@ export default function MyScreen() {
     if (ok) signOut().catch((e) => toastError(messageOf(e)));
   };
 
+  // 탈퇴는 사진 삭제·연결 끊기까지 몇 초 걸려서, 그동안 멈춘 것처럼 보이지 않게 진행 중 표시
+  const [withdrawing, setWithdrawing] = useState(false);
   const withdraw = async () => {
+    if (withdrawing) return;
     const ok = await confirm({
       title: "정말 탈퇴할까요?",
       message: "옷장의 옷 사진과 착용 기록이 모두 지워지고, 되돌릴 수 없어요.",
@@ -131,13 +134,17 @@ export default function MyScreen() {
       destructive: true,
     });
     if (!ok) return;
+    setWithdrawing(true);
     try {
       // Apple 로그인 사용자는 Apple 창에서 한 번 더 확인 → 그 코드로 서버가 Apple 연결까지 끊음 (취소하면 탈퇴 안 함)
       const appleCode = account?.provider === "apple" ? await appleRevokeCode() : undefined;
       if (appleCode === null) return;
       await deleteAccount(appleCode);
+      toast("탈퇴했어요. 그동안 고마웠어요"); // 로그인 화면 위에 뜸
     } catch (e) {
       toastError(messageOf(e));
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -220,7 +227,7 @@ export default function MyScreen() {
         {/* 계정 */}
         <Section title="계정">
           <Row label="로그아웃" onPress={logout} />
-          <Row label="회원 탈퇴" onPress={withdraw} muted />
+          <Row label={withdrawing ? "탈퇴하는 중…" : "회원 탈퇴"} onPress={withdraw} muted />
         </Section>
 
         {/* 개발 빌드에서만: 기기 배경 제거 실측 */}
