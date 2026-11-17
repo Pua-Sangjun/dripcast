@@ -22,7 +22,7 @@ export default function MyScreen() {
   const [account, setAccount] = useState<Account | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [cutout, setCutout] = useState<CutoutStats | null>(null);
-  const [editingSilhouette, setEditingSilhouette] = useState(false);
+  const [editingStep, setEditingStep] = useState<number | null>(null); // 실루엣 시트를 열 단계 (null = 닫힘)
   const [editingRoutine, setEditingRoutine] = useState<number | "new" | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -165,8 +165,8 @@ export default function MyScreen() {
         {/* 내 정보 */}
         <Section title="내 정보">
           <Row label="닉네임" value={account?.nickname ?? ""} onPress={editNickname} />
-          <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingSilhouette(true)} />
-          <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingSilhouette(true)} />
+          <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingStep(1)} />
+          <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingStep(3)} />
           <Row label="내 스타일" value={suggesting ? "옷장 살펴보는 중…" : profile?.style || "옷장 보고 정리하기"} onPress={editStyle} />
         </Section>
 
@@ -204,14 +204,15 @@ export default function MyScreen() {
 
       <RoutineSheet index={editingRoutine} onClose={() => setEditingRoutine(null)} />
 
-      <BottomSheet visible={editingSilhouette} onClose={() => setEditingSilhouette(false)}>
+      <BottomSheet visible={editingStep !== null} onClose={() => setEditingStep(null)}>
         <ProfileSetup
           initial={profile}
           onDone={() => {
-            setEditingSilhouette(false);
+            setEditingStep(null);
             toast("내 실루엣을 바꿨어요");
           }}
-          onClose={() => setEditingSilhouette(false)}
+          onClose={() => setEditingStep(null)}
+          startStep={editingStep ?? 0}
         />
       </BottomSheet>
     </View>

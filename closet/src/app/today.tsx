@@ -193,6 +193,7 @@ export default function TodayScreen() {
         <ProfileSetup
           initial={profile}
           onClose={() => setEditingProfile(false)}
+          startStep={1} // 남녀는 이미 골랐으니 실루엣부터
           onDone={() => {
             setEditingProfile(false);
             toast("내 실루엣을 바꿨어요");

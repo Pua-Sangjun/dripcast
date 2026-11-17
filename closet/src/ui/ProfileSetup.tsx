@@ -18,15 +18,16 @@ type Props = {
   initial?: Profile | null;
   onDone: () => void;
   onClose?: () => void; // 변경 모드에서만 (처음 시작 화면은 닫기 없음)
+  startStep?: number; // 변경 모드에서 누른 항목의 단계로 바로 (0 남녀 · 1 실루엣 · 2 체형 · 3 핏)
 };
 
 /** 처음 시작 화면 / 실루엣 변경: ① 실루엣 세트 → ② 나랑 비슷한 모습 → ③ 내 체형 → ④ 핏·신경 쓰이는 부분 */
-export function ProfileSetup({ initial, onDone, onClose }: Props) {
+export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props) {
   const { top } = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
   // 카드 폭을 직접 계산 (비율 지정만으로는 그림이 원본 크기로 그려짐)
   const cardW = (n: number) => (screenW - space.xl * 2 - space.md * (n - 1)) / n;
-  const [step, setStepNow] = useState(0);
+  const [step, setStepNow] = useState(startStep);
   // 단계마다 내용 높이가 달라서, 시트 높이가 툭 바뀌지 않고 부드럽게 늘고 줄게
   const setStep = (n: number) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
