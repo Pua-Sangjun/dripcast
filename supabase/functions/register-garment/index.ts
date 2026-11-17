@@ -4,13 +4,8 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
+import { decodeBase64, encodeBase64 } from "../_shared/base64.ts";
 
-const encodeBase64 = (bytes: Uint8Array) => {
-  let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-};
-const decodeBase64 = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const TAG_MODEL = Deno.env.get("TAG_MODEL") ?? "gemini-3.5-flash-lite";
@@ -34,6 +29,7 @@ type Tags = {
   pattern: string;
   neckline: string | null;
   fit: string;
+  material?: string;
   details: string[];
   warmth: number;
   formality: number;
@@ -49,8 +45,10 @@ const TAG_SCHEMA = {
     pattern: { type: "STRING", description: "e.g. solid, stripe, check, washed/pigment-dyed" },
     neckline: { type: "STRING", nullable: true },
     fit: { type: "STRING", description: "slim, regular, oversized, wide ..." },
+    material: { type: "STRING", description: "best guess of fabric from texture and the product name, e.g. linen, cotton twill, light denim, heavy denim, wool, knit, leather, nylon" },
     details: { type: "ARRAY", items: { type: "STRING" }, description: "logos, pockets, zippers, tabs and their positions" },
-    warmth: { type: "INTEGER", description: "1 = summer-thin ... 5 = heavy winter" },
+    // 사진만으로는 린넨 바지와 면 바지가 같은 두께로 찍혀서, 소재별 기준을 적어 둠
+    warmth: { type: "INTEGER", description: "1 = summer only (linen, seersucker, thin nylon, short sleeves), 2 = spring/summer (thin cotton, light denim), 3 = all-season (regular denim, chino twill, light knit), 4 = autumn/winter (wool, corduroy, thick knit, leather), 5 = heavy winter (padding, heavy wool coat)" },
     formality: { type: "INTEGER", description: "1 = loungewear/gym ... 5 = suit/interview" },
     name_ko: { type: "STRING", description: "짧은 한국어 이름, 예: 차콜 피그먼트 반팔티" },
   },
