@@ -203,7 +203,7 @@ export default function MyScreen() {
 
       <RoutineSheet index={editingRoutine} onClose={() => setEditingRoutine(null)} />
 
-      <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingSilhouette(false)}>
+      <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={() => setEditingSilhouette(false)}>
         <ProfileSetup
           initial={profile}
           onDone={() => {

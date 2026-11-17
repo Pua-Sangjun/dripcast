@@ -188,7 +188,7 @@ export default function TodayScreen() {
         </>
       )}
 
-      <Modal visible={editingProfile} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditingProfile(false)}>
+      <Modal visible={editingProfile} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={() => setEditingProfile(false)}>
         <ProfileSetup
           initial={profile}
           onClose={() => setEditingProfile(false)}

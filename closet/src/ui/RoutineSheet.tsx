@@ -11,7 +11,7 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ key: d, label: DAYS[d] })); // 
 /** 고정 일정 추가·고치기. index = 고칠 일정 번호, "new" = 새로 추가, null = 닫힘 */
 export function RoutineSheet({ index, onClose }: { index: number | "new" | null; onClose: () => void }) {
   return (
-    <Modal visible={index !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={index !== null} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={onClose}>
       {index !== null && <RoutineForm key={String(index)} index={index} onClose={onClose} />}
     </Modal>
   );

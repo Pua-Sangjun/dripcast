@@ -290,16 +290,34 @@ function ItemSheet(p: {
   onChanged: (item: ClosetItem) => void;
   onRemove: (item: ClosetItem) => void;
 }) {
+  // 고친 게 있을 때 끌어 내리면 시트는 튕겨 돌아오고, 버릴지 묻고 나서 닫음 (고친 내용이 말없이 사라지지 않게)
+  // 시트 위에 앱 시트를 못 띄워서 iOS 기본 경고창(Alert)으로
+  const [dirty, setDirty] = useState(false);
   return (
-    <Modal visible={!!p.item} animationType="slide" presentationStyle="pageSheet" onRequestClose={p.onClose}>
+    <Modal
+      visible={!!p.item}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      allowSwipeDismissal={!dirty}
+      onRequestClose={() =>
+        dirty
+          ? Alert.alert("고친 내용을 버릴까요?", "저장하지 않은 내용은 사라져요.", [
+              { text: "계속 고치기", style: "cancel" },
+              { text: "버리기", style: "destructive", onPress: p.onClose },
+            ])
+          : p.onClose()
+      }
+      onDismiss={() => setDirty(false)}
+    >
       {/* 옷이 바뀌면 상태(편집 중·큰 이미지)를 새로 시작 */}
-      {p.item && <ItemDetail key={p.item.id} {...p} item={p.item} />}
+      {p.item && <ItemDetail key={p.item.id} {...p} item={p.item} onDirty={setDirty} />}
     </Modal>
   );
 }
 
 function ItemDetail(p: {
   item: ClosetItem;
+  onDirty: (dirty: boolean) => void;
   onClose: () => void;
   onChanged: (item: ClosetItem) => void;
   onRemove: (item: ClosetItem) => void;
@@ -309,6 +327,12 @@ function ItemDetail(p: {
   const [error, setError] = useState<string | null>(null);
   const [full, setFull] = useState<{ key: string; uri: string; cacheKey: string } | null>(null);
   const [draft, setDraft] = useState<ItemEdit | null>(null); // null = 보기, 값 = 고치는 중
+  // 고치기를 눌렀어도 처음 값 그대로면 안 고친 것 (끌어 내릴 때 묻지 않음)
+  const dirty = !!draft && (
+    draft.name.trim() !== (item.tags.name_ko ?? "") ||
+    draft.category !== item.category || draft.warmth !== item.warmth || draft.formality !== item.formality
+  );
+  useEffect(() => p.onDirty(dirty), [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const nameFromLink = async (url: string) => {
     setDraft((d) => d && { ...d, name: "" });
     setError(null);
