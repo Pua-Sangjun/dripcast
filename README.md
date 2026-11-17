@@ -52,7 +52,8 @@ supabase/
   migrations/011_routines.sql          고정 일정
   migrations/012_body.sql              키·체격·어깨·다리
   migrations/013_style.sql             직접 적은 스타일
-  functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser)
+  migrations/014_ai_usage.sql          AI 호출 비용 기록 (함수·단계·모델·토큰)
+  functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser), AI 비용 기록(usage)
   functions/register-garment/          태깅 (+ 선택: 상품컷)
   functions/recommend-outfit/          오늘의 추천
   functions/dress-outfit/              실루엣에 코디 입히기
@@ -129,6 +130,17 @@ npx expo start --dev-client                       # 이미 설치된 앱용 개�
 - 네이티브 모듈을 새로 추가하면 `cd ios && pod install` 후 다시 빌드 (`expo run:ios`가 건너뛸 때가 있음)
 - 배경 제거는 iOS 17 이상 기기에서만, 시뮬레이터는 카메라가 없으니 앨범으로 테스트
 - 추천은 상의·하의가 최소 1벌씩 있어야 동작
+
+## AI 비용 보기
+Gemini 호출마다 `ai_usage`에 토큰이 쌓임 (`_shared/usage.ts`). 단계별 평균·합계:
+```sql
+select fn, step, model, count(*) as calls,
+       round(avg(input_tokens)) as avg_in, round(avg(output_tokens)) as avg_out,
+       sum(input_tokens) as sum_in, sum(output_tokens) as sum_out
+from ai_usage where created_at > now() - interval '14 days'
+group by 1, 2, 3 order by sum_out desc;
+```
+사용자 한 명이 한 달에 쓰는 비용 = (사용자별 토큰 합 × 모델별 단가). 단가는 Gemini 가격표에서 모델별로 (이미지 출력 토큰은 따로 비쌈)
 
 ## 다음 단계
 - 출시: 유료 앱 계약(App Store Connect → 비즈니스) 동의 → TestFlight

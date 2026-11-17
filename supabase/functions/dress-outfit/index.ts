@@ -5,6 +5,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { envLimit } from "../_shared/quota.ts";
+import { logUsage } from "../_shared/usage.ts";
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const DRESS_MODEL = Deno.env.get("DRESS_MODEL") ?? Deno.env.get("IMAGE_MODEL") ?? "gemini-nano-banana-2.1";
@@ -130,6 +131,7 @@ Deno.serve(async (req) => {
     });
     if (!res.ok) throw new Error(`${DRESS_MODEL} ${res.status}: ${await res.text()}`);
     const out = await res.json();
+    await logUsage(admin, { userId: user.id, fn: "dress-outfit", step: "dress" }, DRESS_MODEL, out); // 비용 측정
     const part = out.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData || p.inline_data);
     const img = part?.inlineData ?? part?.inline_data;
     if (!img?.data) throw new Error("no image returned");

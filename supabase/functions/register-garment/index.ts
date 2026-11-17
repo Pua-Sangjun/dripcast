@@ -5,6 +5,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { decodeBase64, encodeBase64 } from "../_shared/base64.ts";
+import { logUsage } from "../_shared/usage.ts";
 
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
@@ -55,7 +56,7 @@ const TAG_SCHEMA = {
   required: ["category", "type", "color", "pattern", "fit", "details", "warmth", "formality", "name_ko"],
 };
 
-async function tagGarment(imgB64: string, mime: string, title?: string): Promise<Tags> {
+async function tagGarment(imgB64: string, mime: string, userId: string, title?: string): Promise<Tags> {
   const body = {
     contents: [{
       parts: [
@@ -79,7 +80,7 @@ async function tagGarment(imgB64: string, mime: string, title?: string): Promise
       temperature: 0.2,
     },
   };
-  const json = await callGemini(TAG_MODEL, body);
+  const json = await callGemini(TAG_MODEL, body, userId, "tag");
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
   if (!text) throw new Error("tagging: empty response");
   return JSON.parse(text);
@@ -100,7 +101,7 @@ function productPrompt(t: Tags) {
   ].filter(Boolean).join("\n");
 }
 
-async function generateProductShot(imgB64: string, mime: string, tags: Tags) {
+async function generateProductShot(imgB64: string, mime: string, tags: Tags, userId: string) {
   const body = {
     contents: [{
       parts: [
@@ -113,7 +114,7 @@ async function generateProductShot(imgB64: string, mime: string, tags: Tags) {
       imageConfig: { aspectRatio: "1:1" },
     },
   };
-  const json = await callGemini(IMAGE_MODEL, body);
+  const json = await callGemini(IMAGE_MODEL, body, userId, "product_shot");
   const part = json.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData || p.inline_data);
   const data = part?.inlineData ?? part?.inline_data;
   if (!data?.data) throw new Error("image: no image returned");
@@ -146,7 +147,7 @@ async function downloadB64(path: string) {
   return encodeBase64(new Uint8Array(await data.arrayBuffer()));
 }
 
-async function checkCutouts(imgB64: string, mime: string, a: string, b: string | null) {
+async function checkCutouts(imgB64: string, mime: string, a: string, b: string | null, userId: string) {
   const parts: unknown[] = [
     { text: "Original photo of one clothing item:" },
     { inline_data: { mime_type: mime, data: imgB64 } },
@@ -166,7 +167,7 @@ async function checkCutouts(imgB64: string, mime: string, a: string, b: string |
   const json = await callGemini(TAG_MODEL, {
     contents: [{ parts }],
     generationConfig: { responseMimeType: "application/json", responseSchema: CHECK_SCHEMA, temperature: 0 },
-  });
+  }, userId, "check");
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
   if (!text) throw new Error("check: empty response");
   const r = JSON.parse(text) as { best: "A" | "B" | "none"; problems: string[] };
@@ -178,7 +179,7 @@ async function verifyCutout(p: {
   previous?: string | null; // 다시 검증일 때 그전에 보여주던 컷 (새 컷으로 바뀌면 지움)
 }) {
   try {
-    const check = await checkCutouts(p.imgB64, p.mime, p.cutout, p.alt);
+    const check = await checkCutouts(p.imgB64, p.mime, p.cutout, p.alt, p.userId);
     const patch: Record<string, unknown> = { tags: { ...p.tags, cutout_check: { ...check, at: new Date().toISOString() } } };
     const drop: string[] = p.previous && p.previous !== p.cutout ? [p.previous] : [];
 
@@ -191,7 +192,7 @@ async function verifyCutout(p: {
     }
     if (check.best === "none") {
       try {
-        const shot = await generateProductShot(p.imgB64, p.mime, p.tags);
+        const shot = await generateProductShot(p.imgB64, p.mime, p.tags, p.userId);
         const productPath = `products/${p.userId}/${p.itemId}.png`;
         const { error } = await admin.storage.from("garments").upload(productPath, shot.bytes, { contentType: shot.mime, upsert: true });
         if (error) throw error;
@@ -213,7 +214,8 @@ async function verifyCutout(p: {
   }
 }
 
-async function callGemini(model: string, body: unknown) {
+/** Gemini 호출 + 비용 기록 (step: tag / check / product_shot) */
+async function callGemini(model: string, body: unknown, userId: string, step: string) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -223,7 +225,9 @@ async function callGemini(model: string, body: unknown) {
     },
   );
   if (!res.ok) throw new Error(`${model} ${res.status}: ${await res.text()}`);
-  return res.json();
+  const json = await res.json();
+  await logUsage(admin, { userId, fn: "register-garment", step }, model, json);
+  return json;
 }
 
 // ---------- 핸들러 ----------
@@ -273,12 +277,12 @@ Deno.serve(async (req) => {
     const imgB64 = encodeBase64(new Uint8Array(await file.arrayBuffer()));
 
     // 1) 태깅
-    const tags = await tagGarment(imgB64, mime, typeof title === "string" ? title.trim().slice(0, 200) : undefined);
+    const tags = await tagGarment(imgB64, mime, user.id, typeof title === "string" ? title.trim().slice(0, 200) : undefined);
 
     // 2) 상품컷 — 실패해도 원본으로 등록은 진행 (폴백)
     let productPath: string | null = null;
     if (PRODUCT_SHOT) try {
-      const shot = await generateProductShot(imgB64, mime, tags);
+      const shot = await generateProductShot(imgB64, mime, tags, user.id);
       productPath = `products/${user.id}/${itemId}.png`;
       const { error: upErr } = await admin.storage
         .from("garments")

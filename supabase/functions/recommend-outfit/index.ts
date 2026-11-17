@@ -8,6 +8,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { fetchTodayWeather, type TodayWeather } from "../_shared/kma.ts";
 import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { encodeBase64 } from "../_shared/base64.ts";
+import { logUsage } from "../_shared/usage.ts";
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 // 조합 고르기는 옷 사진을 보고 판단해야 해서 lite보다 한 단계 위 모델. 호출이 실패하면 lite로 한 번 더
@@ -272,6 +273,7 @@ function learnedFitFrom(acceptedItemIds: string[][], items: Item[]) {
 }
 
 async function pickWithLLM(input: {
+  userId: string;
   weather: TodayWeather;
   formalityLabel: string;
   events: string[];
@@ -323,7 +325,7 @@ async function pickWithLLM(input: {
     if (photos[n]) parts.push({ inline_data: { mime_type: photos[n]!.mime, data: photos[n]!.data } });
   });
 
-  return await gemini(parts, PICK_SCHEMA, 0.7) as {
+  return await gemini(parts, PICK_SCHEMA, 0.7, input.userId, "pick") as {
     top: string; bottom: string; outer?: string | null; shoes?: string | null;
     reason: string; whys?: { id: string; why: string }[]; tip: string;
     buy?: { category: string; name: string; why: string }[];
@@ -331,7 +333,7 @@ async function pickWithLLM(input: {
 }
 
 /** 글+사진 parts → 스키마대로 JSON. PICK_MODEL이 실패하면 lite로 한 번 더 */
-async function gemini(parts: unknown[], schema: unknown, temperature: number) {
+async function gemini(parts: unknown[], schema: unknown, temperature: number, userId: string, step: string) {
   const call = (model: string) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -343,13 +345,16 @@ async function gemini(parts: unknown[], schema: unknown, temperature: number) {
       }),
     },
   );
-  let res = await call(PICK_MODEL);
+  let model = PICK_MODEL;
+  let res = await call(model);
   if (!res.ok && PICK_MODEL !== PICK_FALLBACK) {
     console.error(`${PICK_MODEL} ${res.status}: ${await res.text()} → ${PICK_FALLBACK}`);
-    res = await call(PICK_FALLBACK);
+    model = PICK_FALLBACK;
+    res = await call(model);
   }
   if (!res.ok) throw new Error(`gemini ${res.status}: ${await res.text()}`);
   const json = await res.json();
+  await logUsage(admin, { userId, fn: "recommend-outfit", step }, model, json); // 비용 측정 (실제로 쓴 모델로)
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
   if (!text) throw new Error("gemini: empty response");
   return JSON.parse(text);
@@ -380,7 +385,7 @@ async function inferStyle(userId: string): Promise<string | null> {
     parts.push({ text: `${i.category}: ${i.tags.name_ko ?? i.color}` });
     if (photos[n]) parts.push({ inline_data: { mime_type: photos[n]!.mime, data: photos[n]!.data } });
   });
-  const r = await gemini(parts, STYLE_SCHEMA, 0.3) as { style: string };
+  const r = await gemini(parts, STYLE_SCHEMA, 0.3, userId, "style") as { style: string };
   return r.style.trim().slice(0, 200) || null;
 }
 
@@ -471,6 +476,7 @@ Deno.serve(async (req) => {
     let pick: Awaited<ReturnType<typeof pickWithLLM>> | null = null;
     try {
       pick = await pickWithLLM({
+        userId: user.id,
         weather, formalityLabel: f.label, events: schedules, needOuter: w.needOuter && cands.outer.length > 0,
         cands, avoidCombo: previousItemIds,
         profile: (profileRes.data as Profile | null) ?? null,
