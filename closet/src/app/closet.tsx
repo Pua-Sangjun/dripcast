@@ -14,7 +14,7 @@ import { messageOf } from "../lib/errors";
 import { confirm, toast, toastError } from "../lib/feedback";
 import { haptic } from "../lib/haptics";
 import { askPickPermission } from "../lib/permissions";
-import { ItemFacts } from "../ui/ItemFacts";
+import { ItemFacts, hasWarmth } from "../ui/ItemFacts";
 import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
@@ -412,13 +412,15 @@ function ItemDetail(p: {
             <Field label="종류">
               <Choices options={CATEGORIES} value={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
             </Field>
-            <Field label="두께">
-              <Choices
-                options={WARMTH_SHORT.map((label, n) => ({ key: n + 1, label }))}
-                value={draft.warmth}
-                onChange={(warmth) => setDraft({ ...draft, warmth })}
-              />
-            </Field>
+            {hasWarmth(draft.category) && (
+              <Field label="두께">
+                <Choices
+                  options={WARMTH_SHORT.map((label, n) => ({ key: n + 1, label }))}
+                  value={draft.warmth}
+                  onChange={(warmth) => setDraft({ ...draft, warmth })}
+                />
+              </Field>
+            )}
             <Field label="분위기">
               <Choices
                 options={FORMALITY_SHORT.map((label, n) => ({ key: n + 1, label }))}

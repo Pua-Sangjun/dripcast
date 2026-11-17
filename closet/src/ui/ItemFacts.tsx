@@ -45,6 +45,9 @@ export function colorOf(name: string): { label: string; hex: string | null } {
   return { label: tone + hit[1], hex: hit[2] };
 }
 
+/** 두께는 옷(상의·하의·아우터)에만 의미가 있음. 신발·액세서리는 추천·계절 필터에서도 두께를 안 씀 */
+export const hasWarmth = (c: ClosetItem["category"]) => c === "top" || c === "bottom" || c === "outer";
+
 /** 옷 상세: 종류·색 / 입기 좋은 계절 / 두께·포멀함 눈금 */
 export function ItemFacts({ item, categoryLabel }: { item: ClosetItem; categoryLabel: string }) {
   const c = colorOf(item.color);
@@ -69,7 +72,7 @@ export function ItemFacts({ item, categoryLabel }: { item: ClosetItem; categoryL
         })}
       </View>
 
-      <Meter label="두께" value={item.warmth} text={WARMTH[item.warmth] ?? ""} fill="#E8833A" />
+      {hasWarmth(item.category) && <Meter label="두께" value={item.warmth} text={WARMTH[item.warmth] ?? ""} fill="#E8833A" />}
       <Meter label="포멀함" value={item.formality} text={FORMALITY[item.formality] ?? ""} fill={color.grey800} />
     </View>
   );
