@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/images/icon.png",
-      "bundleIdentifier": "com.dripcast.app",
+      "bundleIdentifier": "com.dripcast.ios",
       "appleTeamId": "KAJZDSPY9M"
     },
     "android": {
