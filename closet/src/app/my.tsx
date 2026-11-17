@@ -8,7 +8,7 @@ import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
-import { FITS, MOODS, SILHOUETTES, daysLabel, silhouetteImage, useProfile } from "../lib/profile";
+import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../lib/profile";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { RoutineSheet } from "../ui/RoutineSheet";
 import { ScreenTitle, Skeleton } from "../ui/components";
@@ -41,6 +41,35 @@ export default function MyScreen() {
     setRefreshing(true);
     await reload();
     setRefreshing(false);
+  };
+
+  // 추천이 가장 먼저 지키는 값. 빈칸에 쓰기는 어려워서, 처음엔 옷장을 보고 AI가 쓴 문장을 확인·고치게 함
+  const [suggesting, setSuggesting] = useState(false);
+  const editStyle = async () => {
+    if (suggesting) return; // 살펴보는 중에 또 누르면 두 번 부르지 않게
+    let suggestion: string | null = null;
+    if (!profile?.style) {
+      setSuggesting(true);
+      suggestion = await suggestStyle();
+      setSuggesting(false);
+    }
+    const value = await prompt({
+      title: "내 스타일",
+      message: suggestion
+        ? "옷장을 보고 정리해봤어요. 맞으면 저장, 다르면 고쳐주세요. 좋아하는 것·싫어하는 것을 더 적으면 더 잘 맞춰요"
+        : "좋아하는 것과 싫어하는 걸 자유롭게 적어주세요. 추천할 때 가장 먼저 지켜요. 지우고 저장하면 다음에 옷장을 보고 다시 정리해요",
+      initial: profile?.style ?? suggestion ?? "",
+      placeholder: "예: 무채색 미니멀, 와이드 팬츠 좋아함, 큰 로고 싫어함",
+      maxLength: 200,
+      confirmLabel: "저장",
+    });
+    if (value === null || value === (profile?.style ?? "")) return;
+    try {
+      await saveStyle(value);
+      toast("스타일을 저장했어요");
+    } catch (e) {
+      toastError(messageOf(e));
+    }
   };
 
   const editNickname = async () => {
@@ -137,6 +166,7 @@ export default function MyScreen() {
           <Row label="닉네임" value={account?.nickname ?? ""} onPress={editNickname} />
           <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingSilhouette(true)} />
           <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingSilhouette(true)} />
+          <Row label="내 스타일" value={suggesting ? "옷장 살펴보는 중…" : profile?.style || "옷장 보고 정리하기"} onPress={editStyle} />
         </Section>
 
         {/* 캘린더에 안 적는 고정 일정 → 오늘의 추천에 반영 */}
@@ -214,7 +244,8 @@ function Row({ label, value, onPress, muted }: { label: string; value?: string; 
       accessibilityLabel={value ? `${label}, ${value}` : label}
     >
       <Text style={[font.label, { flex: 1, fontWeight: "500", color: muted ? color.grey500 : color.text }]}>{label}</Text>
-      {!!value && <Text style={[font.label, { fontWeight: "500", color: color.grey500 }]} numberOfLines={1}>{value}</Text>}
+      {/* 긴 값(내 스타일 문장)은 줄임표로: 라벨 자리를 밀어내지 않게 최대 60% */}
+      {!!value && <Text style={[font.label, { fontWeight: "500", color: color.grey500, flexShrink: 1, maxWidth: "60%" }]} numberOfLines={1}>{value}</Text>}
       <SymbolView name="chevron.right" tintColor={color.grey400} size={13} />
     </Pressable>
   );

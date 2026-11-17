@@ -1,5 +1,5 @@
 // 오늘의 옷 추천
-// 입력: { lat, lon, events: string[], previousItemIds?: string[] }
+// 입력: { lat, lon, events: string[], previousItemIds?: string[] }  또는 { inferStyle: true } → { style }
 //   events          = 오늘 캘린더 일정 제목들 (앱에서 기기 캘린더 읽어서 전달)
 //   previousItemIds = "다른 거" 눌렀을 때 직전 추천 (같은 조합 피하기)
 // 출력: { outfit, items, weather, tip }
@@ -7,9 +7,12 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { fetchTodayWeather, type TodayWeather } from "../_shared/kma.ts";
 import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
+import { encodeBase64 } from "../_shared/base64.ts";
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
-const PICK_MODEL = Deno.env.get("PICK_MODEL") ?? "gemini-3.5-flash-lite";
+// 조합 고르기는 옷 사진을 보고 판단해야 해서 lite보다 한 단계 위 모델. 호출이 실패하면 lite로 한 번 더
+const PICK_MODEL = Deno.env.get("PICK_MODEL") ?? "gemini-3.5-flash";
+const PICK_FALLBACK = "gemini-3.5-flash-lite";
 const DAILY_LIMIT = envLimit("DAILY_RECOMMEND_LIMIT", 30);
 
 const admin = createClient(
@@ -28,7 +31,8 @@ type Item = {
   original_path: string;
   product_path: string | null;
   cutout_path: string | null;
-  tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string };
+  has_thumbs: boolean;
+  tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string; material?: string };
 };
 
 // ---------- 규칙 1: 기온 → 두께 범위 ----------
@@ -128,8 +132,8 @@ function candidatesFor(
   return [];
 }
 
-// 옷이 많아져도 Gemini에 보내는 양(토큰·비용·응답 시간)이 일정하도록 카테고리별 상한
-const MAX_CANDIDATES = Number(Deno.env.get("MAX_CANDIDATES")) || 15;
+// 옷이 많아져도 Gemini에 보내는 양(토큰·비용·응답 시간)이 일정하도록 카테고리별 상한 (후보마다 사진 1장이 같이 감)
+const MAX_CANDIDATES = Number(Deno.env.get("MAX_CANDIDATES")) || 8;
 
 /** 오래 안 입은 옷 우선(안 입어본 옷이 맨 앞), 같은 조건끼리는 섞어서 매번 같은 옷만 나오지 않게 */
 function capCandidates(c: Item[], recentlyWorn: Map<string, number>) {
@@ -150,7 +154,7 @@ const PICK_SCHEMA = {
     bottom: { type: "STRING" },
     outer: { type: "STRING", nullable: true },
     shoes: { type: "STRING", nullable: true },
-    reason: { type: "STRING", description: "왜 이 조합인지 한국어 한 문장, 40자 이내, 해요체(~해요)로. 일정이 있으면 그 일정 이름을 꼭 넣기. 옷 이름 나열 금지" },
+    reason: { type: "STRING", description: "왜 이 조합인지 한국어 한 문장, 45자 이내, 해요체(~해요)로. 사진에서 보이는 구체적인 근거(색 대비, 소재, 기장, 실루엣) 하나를 꼭 넣기. 일정이 있으면 일정 이름도. 옷 이름 나열 금지" },
     whys: {
       type: "ARRAY",
       description: "고른 옷마다 하나씩, 그 옷을 고른 이유",
@@ -158,7 +162,7 @@ const PICK_SCHEMA = {
         type: "OBJECT",
         properties: {
           id: { type: "STRING" },
-          why: { type: "STRING", description: "한국어 한 문장 25자 이내 해요체. 기온 숫자·일정·다른 옷과의 색 조합 중 그 옷에 맞는 근거로. 옷 이름 반복 금지" },
+          why: { type: "STRING", description: "한국어 한 문장 30자 이내 해요체. 이 옷만의 근거(사진에서 보이는 소재·색·기장, 기온 숫자, 다른 옷과 어떻게 맞는지)로. 다른 옷의 why와 같은 말 반복 금지, 옷 이름 반복 금지" },
         },
         required: ["id", "why"],
       },
@@ -187,6 +191,7 @@ const brief = (i: Item) => ({
   color: i.color,
   type: i.type,
   fit: i.tags.fit,
+  material: i.tags.material,
   pattern: i.tags.pattern,
   warmth: i.warmth,
   formality: i.formality,
@@ -203,6 +208,7 @@ type Profile = {
   shoulders?: "narrow" | "average" | "broad" | null;
   legs?: "short" | "average" | "long" | null;
   routines?: unknown; // 모양 확인은 todayRoutines에서
+  style?: string | null; // 사용자가 직접 적은 스타일 (마이 탭)
 };
 
 const BODY_LABEL: Record<string, string> = {
@@ -239,6 +245,7 @@ const FIT_LABEL = { slim: "슬림핏", regular: "레귤러핏", over: "오버핏
 function profileLines(profile: Profile | null, learnedFit: string | null) {
   if (!profile) return [];
   return [
+    profile.style?.trim() ? `사용자가 직접 적은 자기 스타일(체형 규칙보다 우선, 반드시 지켜): "${profile.style.trim().slice(0, 200)}"` : "",
     profile.silhouette ? `체형: ${SILHOUETTE_GUIDE[profile.body_set]?.[profile.silhouette] ?? ""}` : "",
     bodyLine(profile),
     `평소 선호하는 핏: ${FIT_LABEL[profile.fit]}`,
@@ -285,7 +292,14 @@ async function pickWithLLM(input: {
     input.needOuter
       ? "아침저녁이 쌀쌀하거나 일교차가 커서 아우터는 반드시 골라. 낮에 벗어도 상의만으로 괜찮아야 해."
       : "아우터는 필요할 때만 골라.",
-    "색 조합이 자연스럽고, 상의·하의 핏 밸런스가 맞는 걸 우선해. 체형·선호가 있으면 이유에 자연스럽게 녹여서 말해(체형을 평가하는 말투는 금지).",
+    "후보마다 사진이 붙어 있어. 이름·태그보다 사진을 믿고, 실제로 같이 입었을 때 분위기(캐주얼·미니멀·스트릿·단정)가 하나로 이어지는 조합을 골라.",
+    "색은 2~3가지 안에서, 상의·하의 핏 볼륨이 한쪽만 크게.",
+    "아우터를 고르면: 안에 입는 상의보다 두툼하고, 상의와 소재·색이 겹치지 않게 (니트 위에 니트 가디건, 네이비 위에 네이비 같은 겹치기는 피하기).",
+    input.weather.rain || input.weather.pop >= 60
+      ? "비가 와: 흰색·캔버스·스웨이드 신발과 바닥에 끌리는 밝은 긴 바지는 피해. 후보에 그것밖에 없으면 고르되 팁에 솔직하게 써."
+      : "",
+    "체형·선호가 있으면 이유에 자연스럽게 녹여서 말해(체형을 평가하는 말투는 금지).",
+    "'다리가 길어 보여요', '깔끔해요', '단정해요', '밸런스가 좋아요', '일교차에 대비했어요' 같은 뻔한 말만으로 이유를 끝내지 마. 사진에서 보이는 근거를 써.",
     input.avoidCombo.length ? `직전에 추천한 조합(${input.avoidCombo.join(", ")})과는 최소 2개 이상 다르게 골라.` : "",
     ...input.gaps.map((g) =>
       g.lack === "none"
@@ -297,29 +311,86 @@ async function pickWithLLM(input: {
       : "buy는 빈 배열로.",
     "반드시 아래 후보의 id 중에서만 골라.",
     "",
-    "후보:",
-    JSON.stringify(Object.fromEntries(Object.entries(input.cands).map(([k, v]) => [k, v.map(brief)])), null, 1),
+    "후보 (각 줄 다음 이미지가 그 옷 사진):",
   ].filter(Boolean).join("\n");
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${PICK_MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: "application/json", responseSchema: PICK_SCHEMA, temperature: 0.7 },
-      }),
-    },
-  );
-  if (!res.ok) throw new Error(`pick ${res.status}: ${await res.text()}`);
-  const json = await res.json();
-  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
-  return JSON.parse(text) as {
+  // 후보마다 "[top] {태그}" 글 + 사진. 사진을 못 받은 옷은 글만
+  const parts: unknown[] = [{ text: prompt }];
+  const all = Object.entries(input.cands).flatMap(([cat, list]) => list.map((i) => ({ cat, i })));
+  const photos = await Promise.all(all.map(({ i }) => thumbB64(i).catch(() => null)));
+  all.forEach(({ cat, i }, n) => {
+    parts.push({ text: `[${cat}] ${JSON.stringify(brief(i))}` });
+    if (photos[n]) parts.push({ inline_data: { mime_type: photos[n]!.mime, data: photos[n]!.data } });
+  });
+
+  return await gemini(parts, PICK_SCHEMA, 0.7) as {
     top: string; bottom: string; outer?: string | null; shoes?: string | null;
     reason: string; whys?: { id: string; why: string }[]; tip: string;
     buy?: { category: string; name: string; why: string }[];
   };
+}
+
+/** 글+사진 parts → 스키마대로 JSON. PICK_MODEL이 실패하면 lite로 한 번 더 */
+async function gemini(parts: unknown[], schema: unknown, temperature: number) {
+  const call = (model: string) => fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_KEY },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature },
+      }),
+    },
+  );
+  let res = await call(PICK_MODEL);
+  if (!res.ok && PICK_MODEL !== PICK_FALLBACK) {
+    console.error(`${PICK_MODEL} ${res.status}: ${await res.text()} → ${PICK_FALLBACK}`);
+    res = await call(PICK_FALLBACK);
+  }
+  if (!res.ok) throw new Error(`gemini ${res.status}: ${await res.text()}`);
+  const json = await res.json();
+  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  if (!text) throw new Error("gemini: empty response");
+  return JSON.parse(text);
+}
+
+// ---------- 옷장 → 스타일 요약 (마이 탭 "내 스타일"을 빈칸 대신 미리 채워 줌) ----------
+const STYLE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    style: {
+      type: "STRING",
+      description: "옷장 주인이 자기 스타일을 소개하듯 쓴 한국어 1~2문장, 90자 이내. 자주 보이는 색, 핏·실루엣, 소재감, 분위기를 구체적으로. " +
+        "예: '블랙·네이비 무채색 위주에 와이드 팬츠, 레더와 니트처럼 소재감 있는 옷을 즐겨 입는 미니멀 캐주얼'. 평가·칭찬 금지",
+    },
+  },
+  required: ["style"],
+};
+
+/** 최근 옷 40벌 사진을 보고 스타일 한 문단. 옷이 5벌 미만이면 판단 근거가 부족해서 null */
+async function inferStyle(userId: string): Promise<string | null> {
+  const { data, error } = await admin.from("items").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(40);
+  if (error) throw error;
+  const items = (data ?? []) as Item[];
+  if (items.length < 5) return null;
+  const photos = await Promise.all(items.map((i) => thumbB64(i).catch(() => null)));
+  const parts: unknown[] = [{ text: "아래는 한 사람의 옷장에 있는 옷들이야(각 줄 다음 이미지가 그 옷). 이 사람이 평소 어떤 스타일로 입는지 정리해." }];
+  items.forEach((i, n) => {
+    parts.push({ text: `${i.category}: ${i.tags.name_ko ?? i.color}` });
+    if (photos[n]) parts.push({ inline_data: { mime_type: photos[n]!.mime, data: photos[n]!.data } });
+  });
+  const r = await gemini(parts, STYLE_SCHEMA, 0.3) as { style: string };
+  return r.style.trim().slice(0, 200) || null;
+}
+
+/** 목록용 썸네일(배경 지운 컷 → AI 상품컷 → 원본 순)을 base64로. 앱 옷장 목록과 같은 사진 */
+async function thumbB64(i: Item) {
+  const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
+  const thumb = i.has_thumbs && path !== i.product_path ? path.replace(/(\.[a-z]+)$/, ".thumb$1") : path;
+  const { data, error } = await admin.storage.from("garments").download(thumb);
+  if (error || !data) return null;
+  return { mime: data.type || (thumb.endsWith(".png") ? "image/png" : "image/jpeg"), data: encodeBase64(new Uint8Array(await data.arrayBuffer())) };
 }
 
 // LLM이 이상한 id를 주면 규칙 기반으로 대체
@@ -335,7 +406,10 @@ Deno.serve(async (req) => {
     const { data: { user } } = await admin.auth.getUser(jwt);
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    const { lat, lon, events = [], previousItemIds = [] } = await req.json();
+    const body = await req.json();
+    // 내 스타일 미리 채우기: 추천과 같은 옷 사진·모델을 써서 이 함수에 같이 둠 (추천 횟수 한도에는 안 셈)
+    if (body.inferStyle) return json({ style: await inferStyle(user.id) });
+    const { lat, lon, events = [], previousItemIds = [] } = body;
     if (typeof lat !== "number" || typeof lon !== "number") return json({ error: "lat/lon required" }, 400);
 
     // 날씨는 오래 걸려서 먼저 출발만 시키고, 옷장부터 확인
@@ -347,7 +421,7 @@ Deno.serve(async (req) => {
     const [itemsRes, logsRes, profileRes, acceptedRes] = await Promise.all([
       admin.from("items").select("*").eq("user_id", user.id),
       admin.from("wear_logs").select("item_id, worn_on").eq("user_id", user.id).gte("worn_on", since),
-      admin.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines").eq("user_id", user.id).maybeSingle(),
+      admin.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines, style").eq("user_id", user.id).maybeSingle(),
       admin.from("outfits").select("item_ids").eq("user_id", user.id).eq("accepted", true).gte("created_at", monthAgo),
     ]);
     if (itemsRes.error) throw itemsRes.error;

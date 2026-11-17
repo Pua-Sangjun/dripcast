@@ -19,6 +19,7 @@ export type Profile = {
   shoulders: Shoulders | null;
   legs: Legs | null;
   routines?: Routine[]; // 실루엣 고르는 화면에서는 안 건드림
+  style?: string | null; // 직접 적은 스타일 (마이 탭)
 };
 
 export type Build = "slim" | "average" | "muscular" | "heavy";
@@ -144,13 +145,13 @@ export function useProfile() {
 
 /** 내 프로필 불러오기. 없으면 null (→ 처음 시작 화면) */
 export async function loadProfile(): Promise<Profile | null> {
-  const { data, error } = await supabase.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines").maybeSingle();
+  const { data, error } = await supabase.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines, style").maybeSingle();
   if (error) throw new AppError("network", "정보를 불러오지 못했어요");
   set((data as Profile | null) ?? null);
   return current ?? null;
 }
 
-export async function saveProfile(p: Omit<Profile, "routines">) {
+export async function saveProfile(p: Omit<Profile, "routines" | "style">) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
   const { error } = await supabase
@@ -167,4 +168,20 @@ export async function saveRoutines(routines: Routine[]) {
   const { error } = await supabase.from("profiles").update({ routines, updated_at: new Date().toISOString() }).eq("user_id", user.id);
   if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
   set({ ...current, routines });
+}
+
+/** 옷장 사진을 보고 AI가 쓴 스타일 문장 (옷이 5벌 미만이거나 실패하면 null) */
+export async function suggestStyle(): Promise<string | null> {
+  const { data, error } = await supabase.functions.invoke<{ style: string | null }>("recommend-outfit", { body: { inferStyle: true } });
+  return error ? null : data?.style ?? null;
+}
+
+/** 직접 적은 스타일 저장 (빈 칸이면 지움) */
+export async function saveStyle(style: string) {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user || !current) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
+  const value = style.trim() || null;
+  const { error } = await supabase.from("profiles").update({ style: value, updated_at: new Date().toISOString() }).eq("user_id", user.id);
+  if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
+  set({ ...current, style: value });
 }

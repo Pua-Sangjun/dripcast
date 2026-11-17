@@ -25,7 +25,7 @@
    │    · 로테이션: 상의 3일, 하의 2일 안에 입은 옷 제외
    │    · 아침 17도 이하 or 일교차 8도 이상 → 아우터 필수
    │    · 후보가 비면 조건을 단계적으로 완화
-   ├─ gemini-3.5-flash-lite : 후보 중 색·핏 조합 선택 + 이유 + 팁 (실패 시 규칙 기반 랜덤)
+   ├─ gemini-3.5-flash : 후보 옷 사진을 보고 조합 선택 + 이유 + 팁, 직접 적은 스타일 우선 (실패 시 lite → 규칙 기반 랜덤)
    └─ outfits 테이블에 기록
    "다른 거" → 직전 조합 피해서 재추천 / "이거 입었어" → wear_logs 기록
 
@@ -51,6 +51,7 @@ supabase/
   migrations/010_identity_lookup.sql   소셜 계정 번호로 사용자 찾기 (카카오 웹훅용)
   migrations/011_routines.sql          고정 일정
   migrations/012_body.sql              키·체격·어깨·다리
+  migrations/013_style.sql             직접 적은 스타일
   functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser)
   functions/register-garment/          태깅 (+ 선택: 상품컷)
   functions/recommend-outfit/          오늘의 추천
@@ -99,7 +100,7 @@ supabase functions deploy kakao-unlink
 - 모델 교체: `TAG_MODEL`, `PICK_MODEL`, `IMAGE_MODEL`, `DRESS_MODEL`
 - AI 상품컷 켜기: `PRODUCT_SHOT=on`
 - 일일 쿼터: `DAILY_REGISTER_LIMIT`(기본 50벌), `DAILY_RECOMMEND_LIMIT`(기본 30회), `DAILY_DRESS_LIMIT`(기본 10회)
-- 추천 후보 상한: `MAX_CANDIDATES`(기본 15)
+- 추천 후보 상한: `MAX_CANDIDATES`(기본 8, 종류별. 후보마다 사진이 같이 감)
 
 무료 플랜은 일주일 동안 안 쓰면 프로젝트가 일시정지됨. 앱 로그에 `hostname could not be found`가 뜨면 대시보드에서 Restore.
 
