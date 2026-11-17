@@ -186,13 +186,11 @@ export default function ClosetScreen() {
       <ScreenTitle
         title="옷장"
         subtitle={shown ? `${theme.label} 옷장 · ${shown.length}벌` : " "}
+        // 아이콘만 있으면 무엇인지 몰라서 글자로. 계절은 부제목("가을 옷장")에 있어서 장식 아이콘은 뺌
         right={
-          <View style={s.titleRight}>
-            <Pressable onPress={addByText} hitSlop={12} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
-              <SymbolView name="link" tintColor={color.grey600} size={22} />
-            </Pressable>
-            <SymbolView name={theme.symbol} tintColor={theme.accent} size={26} accessibilityLabel={`${theme.label} 옷장`} />
-          </View>
+          <Pressable onPress={addByText} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
+            <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
+          </Pressable>
         }
       />
 
@@ -404,6 +402,7 @@ function ItemDetail(p: {
                 style={s.input}
                 accessibilityLabel="이름"
               />
+              <Text style={font.caption}>상품 링크를 붙여넣으면 상품명으로 바꿔드려요</Text>
             </Field>
             <Field label="종류">
               <Choices options={CATEGORIES} value={draft.category} onChange={(category) => setDraft({ ...draft, category })} />
@@ -460,7 +459,7 @@ function ItemDetail(p: {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
-  titleRight: { flexDirection: "row", alignItems: "center", gap: space.lg },
+  linkBtn: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xxl },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   cell: { width: "31.8%", gap: space.xs },
