@@ -35,8 +35,6 @@ const listPath = (i: PathFields) => {
   return i.has_thumbs && p !== i.product_path ? thumbOf(p) : p;
 };
 
-export const hasCleanPhoto = (i: PathFields) => !!(i.cutout_path || i.product_path);
-
 const COLUMNS = "id, category, color, warmth, formality, display, original_path, product_path, cutout_path, has_thumbs, tags";
 
 async function sign(paths: string[]) {
@@ -83,13 +81,6 @@ export async function deleteItem(item: ClosetItem) {
     ? ([item.original_path, item.cutout_path].filter(Boolean) as string[]).map(thumbOf)
     : [];
   await supabase.storage.from("garments").remove([...files, ...thumbs]); // 실패해도 옷장에서는 이미 빠짐
-}
-
-/** 원본 ↔ 정리된 사진 전환 */
-export async function switchDisplay(item: ClosetItem, display: "product" | "original"): Promise<ClosetItem> {
-  const { error } = await supabase.from("items").update({ display }).eq("id", item.id);
-  if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
-  return withListImage({ ...item, display });
 }
 
 export type ItemEdit = Pick<ClosetItem, "category" | "warmth" | "formality"> & { name: string };

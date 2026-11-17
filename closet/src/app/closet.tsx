@@ -5,7 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { SymbolView } from "expo-symbols";
 import {
-  backfillCutouts, deleteItem, fetchCloset, fullImage, hasCleanPhoto, remainingToday, shownPath, switchDisplay, updateItem,
+  backfillCutouts, deleteItem, fetchCloset, fullImage, remainingToday, shownPath, updateItem,
   type ClosetItem, type ItemEdit,
 } from "../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
@@ -362,10 +362,6 @@ function ItemDetail(p: {
     }
   };
 
-  const change = (display: "product" | "original") => {
-    if (item.display !== display) run(() => switchDisplay(item, display));
-  };
-
   const startEdit = () => {
     setError(null);
     setDraft({ name: item.tags.name_ko ?? "", category: item.category, warmth: item.warmth, formality: item.formality });
@@ -428,16 +424,6 @@ function ItemDetail(p: {
                 onChange={(formality) => setDraft({ ...draft, formality })}
               />
             </Field>
-            {/* 배경 제거가 잘못됐을 때만 쓰는 비상구라 고치기 안에. 누르면 바로 바뀌고 위 사진이 미리보기 */}
-            {hasCleanPhoto(item) && (
-              <Field label="옷장에 보일 사진">
-                <Choices
-                  options={[{ key: "product" as const, label: "배경 지운 사진" }, { key: "original" as const, label: "찍은 사진 그대로" }]}
-                  value={item.display}
-                  onChange={change}
-                />
-              </Field>
-            )}
           </View>
         ) : (
           <>
