@@ -57,7 +57,7 @@ const TAG_SCHEMA = {
   required: ["category", "type", "color", "pattern", "fit", "details", "warmth", "formality", "name_ko"],
 };
 
-async function tagGarment(imgB64: string, mime: string): Promise<Tags> {
+async function tagGarment(imgB64: string, mime: string, title?: string): Promise<Tags> {
   const body = {
     contents: [{
       parts: [
@@ -66,7 +66,12 @@ async function tagGarment(imgB64: string, mime: string): Promise<Tags> {
           text:
             "You are tagging a single clothing item for a wardrobe app. " +
             "Ignore the background, hangers, hands and other objects. " +
-            "Describe only the main garment. Be precise about color and visible details.",
+            "Describe only the main garment. Be precise about color and visible details." +
+            // 상품 링크·상품명으로 등록하면 사진 설명 대신 실제 상품명을 이름으로
+            (title
+              ? ` The user says this item is: "${title}". Use it for name_ko: brand + product name ` +
+                "(Korean if given in Korean), without shop name, product codes, sizes or option text."
+              : ""),
         },
       ],
     }],
@@ -231,7 +236,7 @@ Deno.serve(async (req) => {
     const { data: { user } } = await admin.auth.getUser(jwt);
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    const { itemId, originalPath, cutoutPath, cutoutAltPath, recheck } = await req.json();
+    const { itemId, originalPath, cutoutPath, cutoutAltPath, recheck, title } = await req.json();
     const mine = (p: unknown) => (typeof p === "string" && p.startsWith(`originals/${user.id}/`) ? p : null);
 
     // 다시 검증: 이미 등록된 옷의 새 컷 후보를 검증만 (태깅·쿼터 없음). 앱이 예전 옷을 다시 처리할 때 씀
@@ -270,7 +275,7 @@ Deno.serve(async (req) => {
     const imgB64 = encodeBase64(new Uint8Array(await file.arrayBuffer()));
 
     // 1) 태깅
-    const tags = await tagGarment(imgB64, mime);
+    const tags = await tagGarment(imgB64, mime, typeof title === "string" ? title.trim().slice(0, 200) : undefined);
 
     // 2) 상품컷 — 실패해도 원본으로 등록은 진행 (폴백)
     let productPath: string | null = null;

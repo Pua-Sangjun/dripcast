@@ -1,6 +1,7 @@
 import * as ImageManipulator from "expo-image-manipulator";
 import * as Crypto from "expo-crypto";
 import { decode } from "base64-arraybuffer";
+import { File, Paths } from "expo-file-system";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
 import { recordCutoutMs } from "./metrics";
@@ -73,7 +74,7 @@ export async function uploadCutout(userId: string, itemId: string, sourceUri: st
 }
 
 /** 사진 URI → 리사이즈 → (원본 + 배경 지운 컷 + 썸네일) 업로드 → Edge Function(태깅+상품컷) */
-export async function registerGarment(photoUri: string): Promise<RegisterResult> {
+export async function registerGarment(photoUri: string, title?: string): Promise<RegisterResult> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
 
@@ -95,7 +96,7 @@ export async function registerGarment(photoUri: string): Promise<RegisterResult>
 
   // 3) 태깅 후 바로 옷장에 걸림. 컷 검증(그림자·옷걸이 등)과 다시 처리는 서버가 뒤에서 하고 사진을 바꿔둠
   const { data, error } = await supabase.functions.invoke<RegisterResult>("register-garment", {
-    body: { itemId, originalPath, cutoutPath: cutout?.path ?? null, cutoutAltPath: cutout?.altPath ?? null },
+    body: { itemId, originalPath, cutoutPath: cutout?.path ?? null, cutoutAltPath: cutout?.altPath ?? null, title },
   });
   if (error) throw await toAppError(error);
   if (!data) throw new AppError("unknown", "옷을 등록하지 못했어요. 다시 시도해주세요");
@@ -104,3 +105,35 @@ export async function registerGarment(photoUri: string): Promise<RegisterResult>
   if (thumbOk) await supabase.from("items").update({ has_thumbs: true }).eq("id", itemId);
   return data;
 }
+
+/** 상품 페이지의 대표 사진 주소와 제목. 쇼핑몰 대부분이 링크 공유용으로 og:image·og:title을 넣어 둠 (막아 둔 곳은 null) */
+export async function productPage(url: string): Promise<{ image?: string; title?: string } | null> {
+  const res = await fetch(url).catch(() => null);
+  if (!res?.ok) return null;
+  const html = await res.text();
+  // <meta property="og:image" content="..."> (속성 순서는 쇼핑몰마다 달라서 태그를 찾고 content만 뽑음)
+  const meta = (name: string) =>
+    html.match(new RegExp(`<meta[^>]*og:${name}["'][^>]*>`, "i"))?.[0].match(/content=["']([^"']*)/i)?.[1]?.replace(/&amp;/g, "&");
+  const image = meta("image");
+  const title = (meta("title") ?? html.match(/<title[^>]*>([^<]*)/i)?.[1])?.trim();
+  return { image: image && new URL(image, url).href, title: title || undefined };
+}
+
+/** 상품 링크 → 대표 사진(기기에 받아 둔 경로)과 페이지 제목 */
+export async function fetchProductPage(url: string): Promise<{ uri: string; title: string | undefined }> {
+  const fail = new AppError("unknown", "상품 페이지에서 사진을 찾지 못했어요. 사진을 저장해서 앨범에서 올려주세요");
+  const page = await productPage(url);
+  if (!page?.image) throw fail;
+  const file = await File.downloadFileAsync(page.image, new File(Paths.cache, `link-${Date.now()}.jpg`)).catch(() => null);
+  if (!file) throw fail;
+  return { uri: file.uri, title: page.title };
+}
+
+export const NAME_MAX = 40; // 옷 이름 길이 (상품명이 30자를 넘는 경우가 있어서)
+
+/**
+ * 페이지 제목에서 상품명만: 앞의 [상품코드]와 " - 사이즈 & 후기 | 무신사" 같은 뒷부분을 뗌
+ * 예) "[ JP94301E ] Age of Longing 301EXX Denim : Semi Basement" → "Age of Longing 301EXX Denim"
+ */
+export const productName = (title: string) =>
+  title.replace(/^\s*\[[^\]]*\]\s*/, "").split(/\s+[|:]\s+|\s+-\s+/)[0].trim().slice(0, NAME_MAX);
