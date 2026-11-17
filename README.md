@@ -53,12 +53,14 @@ supabase/
   migrations/012_body.sql              키·체격·어깨·다리
   migrations/013_style.sql             직접 적은 스타일
   migrations/014_ai_usage.sql          AI 호출 비용 기록 (함수·단계·모델·토큰)
+  migrations/015_morning_push.sql      아침 알림: 알림 시각·푸시 토큰·대략적 위치, 미리 계산한 추천, 5분마다 예약 실행
   functions/_shared/                   기상청(kma), 일일 쿼터(quota), 계정 삭제(deleteUser), AI 비용 기록(usage)
   functions/register-garment/          태깅 (+ 선택: 상품컷)
   functions/recommend-outfit/          오늘의 추천
   functions/dress-outfit/              실루엣에 코디 입히기
   functions/delete-account/            회원 탈퇴
   functions/kakao-unlink/              카카오 연결 해제 웹훅 (verify_jwt = false)
+  functions/morning-push/              아침 알림: 알림 시각에 추천 계산 → 저장 → Apple 푸시 (pg_cron이 부름, verify_jwt = false)
 closet/                                Expo 앱 (SDK 58, expo-router)
   modules/background-remover/          iOS Vision 배경 제거 네이티브 모듈 (후보 2장)
   modules/body-analyzer/               전신 사진 관절 비율 (어깨/골반, 다리/몸통), 사진은 기기 밖으로 안 나감
@@ -93,11 +95,14 @@ supabase functions deploy recommend-outfit
 supabase functions deploy dress-outfit
 supabase functions deploy delete-account
 supabase functions deploy kakao-unlink
+supabase functions deploy morning-push
+supabase secrets set CRON_SECRET=<임의 긴 문자열> APNS_KEY_ID=... APNS_PRIVATE_KEY="$(cat AuthKey_<KEY_ID>.p8)"  # 아침 알림 푸시
 ```
 대시보드에서 할 것
 - Authentication → Providers: **Kakao**, **Google**, **Apple** 켜기 (Google Client IDs에 웹·iOS 둘 다, Apple Client IDs에 번들 ID)
 - Authentication → URL Configuration → Redirect URLs에 `closet://**`
 - 카카오 콘솔 → 웹훅 → 연결 해제 웹훅에 `kakao-unlink` 함수 주소
+- SQL 편집기에서 Vault 비밀 2개 (아침 알림 예약 실행용): `select vault.create_secret('https://<ref>.supabase.co', 'project_url'); select vault.create_secret('<CRON_SECRET 값>', 'cron_secret');`
 
 선택 시크릿
 - 모델 교체: `TAG_MODEL`, `PICK_MODEL`, `IMAGE_MODEL`, `DRESS_MODEL`
