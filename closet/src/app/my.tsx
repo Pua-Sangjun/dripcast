@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Image as RNImage, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
@@ -8,11 +8,12 @@ import { signOut } from "../lib/auth";
 import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
+import { ALARM_TIMES, alarmLabel, loadAlarm, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
 import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../lib/profile";
 import { BottomSheet } from "../ui/BottomSheet";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { RoutineSheet } from "../ui/RoutineSheet";
-import { ScreenTitle, Skeleton } from "../ui/components";
+import { Choices, ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
 
 const PROVIDER_NAME = { kakao: "카카오", google: "Google", apple: "Apple" } as const;
@@ -26,6 +27,27 @@ export default function MyScreen() {
   const [editingRoutine, setEditingRoutine] = useState<number | "new" | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
+
+  // 아침 알림 (기기마다 따로). 시각을 고르면 바로 적용하고 닫음
+  const [alarm, setAlarmState] = useState<AlarmTime | null>(null);
+  const [editingAlarm, setEditingAlarm] = useState(false);
+  useEffect(() => {
+    loadAlarm().then(setAlarmState).catch(() => {});
+  }, []);
+  const chooseAlarm = async (key: string) => {
+    const next = key === "off" ? null : ALARM_TIMES.find((t) => alarmLabel(t) === key) ?? null;
+    setEditingAlarm(false);
+    try {
+      if (!(await setAlarm(next))) {
+        toast("설정 앱에서 dripcast 알림을 허용해주세요", "info");
+        return;
+      }
+      setAlarmState(next);
+      toast(next ? `매일 ${alarmLabel(next)}에 알려드릴게요` : "아침 알림을 껐어요");
+    } catch (e) {
+      toastError(messageOf(e));
+    }
+  };
 
   const reload = useCallback(
     () =>
@@ -183,6 +205,10 @@ export default function MyScreen() {
           <Row label="고정 일정 추가" onPress={() => setEditingRoutine("new")} muted />
         </Section>
 
+        <Section title="알림">
+          <Row label="아침 알림" value={alarm ? `매일 ${alarmLabel(alarm)}` : "꺼짐"} onPress={() => setEditingAlarm(true)} />
+        </Section>
+
         {/* 계정 */}
         <Section title="계정">
           <Row label="로그아웃" onPress={logout} />
@@ -192,6 +218,11 @@ export default function MyScreen() {
         {/* 개발 빌드에서만: 기기 배경 제거 실측 */}
         {__DEV__ && (
           <Section title="개발용">
+            <Row
+              label="알림 1분 뒤 시험"
+              onPress={async () =>
+                toast((await testAlarmInAMinute()) ? "1분 뒤에 울려요. 홈 화면으로 나가 있어요" : "설정 앱에서 알림을 허용해주세요", "info")}
+            />
             <Text style={[font.caption, s.devText]}>
               {cutout
                 ? `배경 제거 ${cutout.count}회 · 중앙값 ${cutout.median}ms · 상위 10% ${cutout.p90}ms`
@@ -203,6 +234,18 @@ export default function MyScreen() {
       </ScrollView>
 
       <RoutineSheet index={editingRoutine} onClose={() => setEditingRoutine(null)} />
+
+      <BottomSheet visible={editingAlarm} onClose={() => setEditingAlarm(false)}>
+        <View style={s.alarmSheet}>
+          <Text style={font.heading}>아침 알림</Text>
+          <Text style={[font.body, { color: color.grey600 }]}>매일 이 시간에 오늘 입을 옷을 알려드려요</Text>
+          <Choices
+            options={[...ALARM_TIMES.map((t) => ({ key: alarmLabel(t), label: alarmLabel(t) })), { key: "off", label: "끄기" }]}
+            value={alarm ? alarmLabel(alarm) : "off"}
+            onChange={chooseAlarm}
+          />
+        </View>
+      </BottomSheet>
 
       <BottomSheet visible={editingStep !== null} onClose={() => setEditingStep(null)}>
         <ProfileSetup
@@ -254,6 +297,7 @@ function Row({ label, value, onPress, muted }: { label: string; value?: string; 
 }
 
 const s = StyleSheet.create({
+  alarmSheet: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.md },
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xxl, gap: space.xl },
   card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },

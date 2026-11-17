@@ -3,6 +3,8 @@ import { StyleSheet, View } from "react-native";
 import { Tabs } from "expo-router/tabs";
 import { SymbolView } from "expo-symbols";
 import * as SplashScreen from "expo-splash-screen";
+import * as Notifications from "expo-notifications";
+import { router } from "expo-router";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { LoginScreen } from "../ui/Login";
@@ -14,6 +16,11 @@ import { color } from "../ui/theme";
 
 // 로그인·프로필 확인이 끝날 때까지 네이티브 스플래시 유지 → 이후 SplashOverlay가 이어받음
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// 앱을 보고 있을 때 울린 알림도 배너로 보여줌 (기본값은 앱이 앞에 있으면 안 보임)
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
 
 export default function RootLayout() {
   const [ready, setReady] = useState(false);
@@ -49,6 +56,13 @@ export default function RootLayout() {
     });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  // 아침 알림을 누르면 오늘의 추천으로 (앱을 새로 켜면 원래 첫 화면이 오늘의 추천이라, 다른 탭에 있던 경우만 해당)
+  useEffect(() => {
+    if (!userId) return;
+    const sub = Notifications.addNotificationResponseReceivedListener(() => router.navigate("/today"));
+    return () => sub.remove();
+  }, [userId]);
 
   const [showSplash, setShowSplash] = useState(true);
   const hideSplash = useCallback(() => setShowSplash(false), []);

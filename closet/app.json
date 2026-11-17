@@ -63,6 +63,12 @@
         }
       ],
       [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "@react-native-kakao/core",
         {
           "nativeAppKey": "f56a374b053e90244583f6edb9dbd067",
