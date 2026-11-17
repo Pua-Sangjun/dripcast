@@ -40,7 +40,8 @@ Deno.serve(async (req) => {
     const todo = (due as Due[]).filter((d) => !sent.has(d.user_id));
 
     const auth = await apnsToken(); // 한 번 만든 인증 토큰을 이번 실행 동안 같이 씀 (1시간 유효)
-    const results = await Promise.all(todo.map((u) => sendMorning(u, today, auth).catch((e) => ({ user: u.user_id, error: String(e) }))));
+    // DB 오류는 Error가 아니라 { message } 객체라 message를 꺼냄
+    const results = await Promise.all(todo.map((u) => sendMorning(u, today, auth).catch((e) => ({ user: u.user_id, error: e?.message ?? String(e) }))));
     return json({ due: due.length, results });
   } catch (e) {
     console.error(e);
