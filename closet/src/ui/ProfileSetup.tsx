@@ -66,8 +66,12 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
   const toggleConcern = (c: string) =>
     setConcerns((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
 
+  // 처음 시작은 남녀만 고르고 바로 앱으로 (실루엣·체형·핏은 기본값, 마이페이지에서 바꿈). 처음부터 4단계를 다 시키면 무거움
+  const quick = !initial;
+  const lastStep = quick ? 0 : 3;
+
   const TITLES = [
-    ["어떤 모습으로 보여드릴까요?", "오늘의 코디를 입혀볼 실루엣이에요"],
+    ["어떤 모습으로 보여드릴까요?", quick ? "체형과 핏은 나중에 마이페이지에서 정할 수 있어요" : "오늘의 코디를 입혀볼 실루엣이에요"],
     ["나랑 가장 비슷한 모습을 골라주세요", "정확하지 않아도 괜찮아요. 입을수록 맞춰갈게요"],
     ["내 체형을 알려주세요", "모르는 건 비워둬도 괜찮아요"],
     ["평소 어떤 핏을 좋아하세요?", "추천할 때 참고할게요"],
@@ -80,9 +84,11 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
         {step > 0 ? (
           <Pressable onPress={() => setStep(step - 1)} hitSlop={12} accessibilityRole="button"><Text style={font.label}>이전</Text></Pressable>
         ) : <View />}
-        <View style={s.dots}>
-          {[0, 1, 2, 3].map((n) => <View key={n} style={[s.dot, n === step && s.dotOn]} />)}
-        </View>
+        {!quick && (
+          <View style={s.dots}>
+            {[0, 1, 2, 3].map((n) => <View key={n} style={[s.dot, n === step && s.dotOn]} />)}
+          </View>
+        )}
         {onClose ? (
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button"><Text style={[font.label, { color: color.grey500 }]}>닫기</Text></Pressable>
         ) : <View />}
@@ -150,14 +156,14 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
       {/* 시트에서는 스크롤 영역이 내용 높이만큼만이라 버튼이 내용 바로 아래에 붙음 */}
       {!!error && <Text style={s.error}>{error}</Text>}
       <BottomCTA>
-        {step < 3 ? (
+        {step < lastStep ? (
           <Button
             label="다음"
             onPress={() => setStep(step + 1)}
             disabled={step === 0 ? !bodySet : step === 1 ? silhouette === undefined : !!height && !heightCm}
           />
         ) : (
-          <Button label={initial ? "저장하기" : "시작하기"} onPress={finish} loading={saving} />
+          <Button label={initial ? "저장하기" : "시작하기"} onPress={finish} loading={saving} disabled={!bodySet} />
         )}
       </BottomCTA>
     </View>
