@@ -1,5 +1,6 @@
 // 오늘의 옷 추천
 // 입력: { lat, lon, events: string[], previousItemIds?: string[] }  또는 { inferStyle: true } → { style }
+//   서버 내부(morning-push): 헤더 x-cron-secret + { asUser, lat, lon }
 //   events          = 오늘 캘린더 일정 제목들 (앱에서 기기 캘린더 읽어서 전달)
 //   previousItemIds = "다른 거" 눌렀을 때 직전 추천 (같은 조합 피하기)
 // 출력: { outfit, items, weather, tip }
@@ -407,11 +408,14 @@ function validOrRandom(id: string | null | undefined, cands: Item[]) {
 // ---------- 핸들러 ----------
 Deno.serve(async (req) => {
   try {
+    const body = await req.json();
+    // 아침 알림(morning-push)이 부를 때: 서버끼리의 비밀값이 맞으면 그 사용자로 추천 (사용자 JWT 없음)
+    const cronSecret = Deno.env.get("CRON_SECRET");
+    const internal = !!cronSecret && req.headers.get("x-cron-secret") === cronSecret && typeof body.asUser === "string";
     const jwt = req.headers.get("Authorization")?.replace("Bearer ", "");
-    const { data: { user } } = await admin.auth.getUser(jwt);
+    const user = internal ? { id: body.asUser as string } : (await admin.auth.getUser(jwt)).data.user;
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    const body = await req.json();
     // 내 스타일 미리 채우기: 추천과 같은 옷 사진·모델을 써서 이 함수에 같이 둠 (추천 횟수 한도에는 안 셈)
     if (body.inferStyle) return json({ style: await inferStyle(user.id) });
     const { lat, lon, events = [], previousItemIds = [] } = body;

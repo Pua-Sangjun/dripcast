@@ -417,3 +417,7 @@ enabled = true
 [functions.kakao-unlink]
 # 카카오가 JWT 없이 호출 → 함수 안에서 어드민 키로 검증
 verify_jwt = false
+
+[functions.morning-push]
+# 예약 실행(pg_cron)이 JWT 없이 호출 → 함수 안에서 x-cron-secret으로 검증
+verify_jwt = false

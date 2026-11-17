@@ -1,6 +1,7 @@
 // 회원 데이터 삭제: 사진 파일(원본·컷·썸네일·상품컷·입힌 그림) → 계정
 // 계정을 지우면 items / wear_logs / outfits / profiles 는 on delete cascade로 함께 삭제됨
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { signES256 } from "./jwt.ts";
 
 async function listAll(admin: SupabaseClient, prefix: string) {
   const names: string[] = [];
@@ -72,18 +73,8 @@ export async function revokeApple(code: string) {
   return { status: res.status };
 }
 
-const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-
-/** Apple에 보내는 client_secret: .p8 키로 서명한 5분짜리 JWT (ES256) */
+/** Apple에 보내는 client_secret: .p8 키로 서명한 5분짜리 JWT */
 export async function appleClientSecret(p: { teamId: string; keyId: string; clientId: string; pem: string }) {
-  // 시크릿에 줄바꿈이 \n 글자로 들어가는 경우도 있어서 머리·꼬리 줄과 공백을 모두 떼고 본문만
-  const body = p.pem.replace(/\\n/g, "\n").replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
-  const der = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
-  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
   const now = Math.floor(Date.now() / 1000);
-  const enc = (o: unknown) => b64url(new TextEncoder().encode(JSON.stringify(o)));
-  const unsigned = `${enc({ alg: "ES256", kid: p.keyId })}.${enc({ iss: p.teamId, iat: now, exp: now + 300, aud: "https://appleid.apple.com", sub: p.clientId })}`;
-  // WebCrypto ECDSA 서명은 r||s 64바이트(JWT가 요구하는 형식 그대로)
-  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned)));
-  return `${unsigned}.${b64url(sig)}`;
+  return signES256({ kid: p.keyId }, { iss: p.teamId, iat: now, exp: now + 300, aud: "https://appleid.apple.com", sub: p.clientId }, p.pem);
 }
