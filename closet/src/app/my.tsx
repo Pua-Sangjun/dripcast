@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -9,6 +9,7 @@ import { messageOf } from "../lib/errors";
 import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, prompt, toast, toastError } from "../lib/feedback";
 import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../lib/profile";
+import { BottomSheet } from "../ui/BottomSheet";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { RoutineSheet } from "../ui/RoutineSheet";
 import { ScreenTitle, Skeleton } from "../ui/components";
@@ -203,7 +204,7 @@ export default function MyScreen() {
 
       <RoutineSheet index={editingRoutine} onClose={() => setEditingRoutine(null)} />
 
-      <Modal visible={editingSilhouette} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={() => setEditingSilhouette(false)}>
+      <BottomSheet visible={editingSilhouette} onClose={() => setEditingSilhouette(false)}>
         <ProfileSetup
           initial={profile}
           onDone={() => {
@@ -212,7 +213,7 @@ export default function MyScreen() {
           }}
           onClose={() => setEditingSilhouette(false)}
         />
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }

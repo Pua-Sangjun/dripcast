@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image as RNImage, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image as RNImage, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -10,6 +10,7 @@ import { toast, toastError } from "../lib/feedback";
 import { haptic } from "../lib/haptics";
 import { silhouetteImage, useProfile } from "../lib/profile";
 import { DressedLook } from "../ui/DressedLook";
+import { BottomSheet } from "../ui/BottomSheet";
 import { ProfileSetup } from "../ui/ProfileSetup";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
 import { color, font, radius, space } from "../ui/theme";
@@ -188,7 +189,7 @@ export default function TodayScreen() {
         </>
       )}
 
-      <Modal visible={editingProfile} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={() => setEditingProfile(false)}>
+      <BottomSheet visible={editingProfile} onClose={() => setEditingProfile(false)}>
         <ProfileSetup
           initial={profile}
           onClose={() => setEditingProfile(false)}
@@ -204,7 +205,7 @@ export default function TodayScreen() {
             }
           }}
         />
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }

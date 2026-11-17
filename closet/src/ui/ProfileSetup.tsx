@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { Animated, LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Image } from "expo-image";
 import {
   BUILDS, CONCERNS, FITS, LEGS, SHOULDERS, SILHOUETTES, classifyBody, saveProfile, silhouetteImage,
   type BodySet, type Build, type Fit, type Legs, type Profile, type Shoulders, type Silhouette,
@@ -25,7 +26,12 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
   const { width: screenW } = useWindowDimensions();
   // 카드 폭을 직접 계산 (비율 지정만으로는 그림이 원본 크기로 그려짐)
   const cardW = (n: number) => (screenW - space.xl * 2 - space.md * (n - 1)) / n;
-  const [step, setStep] = useState(0);
+  const [step, setStepNow] = useState(0);
+  // 단계마다 내용 높이가 달라서, 시트 높이가 툭 바뀌지 않고 부드럽게 늘고 줄게
+  const setStep = (n: number) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setStepNow(n);
+  };
   const [bodySet, setBodySet] = useState<BodySet | null>(initial?.body_set ?? null);
   const [silhouette, setSilhouette] = useState<Silhouette | null | undefined>(initial ? initial.silhouette : undefined);
   const [fit, setFit] = useState<Fit>(initial?.fit ?? "regular");
@@ -67,7 +73,8 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
   ];
 
   return (
-    <View style={[s.screen, { paddingTop: top + space.md }]}>
+    // 시트(변경 모드, BottomSheet 안)는 내용 높이만큼만: 화면을 채우지 않고, 위는 시트 손잡이가 있어서 안전 영역 여백도 없음
+    <View style={onClose ? s.inSheet : [s.screen, { paddingTop: top + space.md }]}>
       <View style={s.header}>
         {step > 0 ? (
           <Pressable onPress={() => setStep(step - 1)} hitSlop={12} accessibilityRole="button"><Text style={font.label}>이전</Text></Pressable>
@@ -80,7 +87,8 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
         ) : <View />}
       </View>
 
-      <ScrollView contentContainerStyle={s.content}>
+      {/* alwaysBounceVertical=false: 내용이 다 들어가면 튕기지도 스크롤되지도 않고, 잘릴 때만 스크롤 */}
+      <ScrollView style={onClose && s.sheetScroll} contentContainerStyle={s.content} alwaysBounceVertical={false}>
         <View style={{ gap: space.xs }}>
           <Text style={font.heading}>{TITLES[step][0]}</Text>
           <Text style={font.caption}>{TITLES[step][1]}</Text>
@@ -138,6 +146,7 @@ export function ProfileSetup({ initial, onDone, onClose }: Props) {
         )}
       </ScrollView>
 
+      {/* 시트에서는 스크롤 영역이 내용 높이만큼만이라 버튼이 내용 바로 아래에 붙음 */}
       {!!error && <Text style={s.error}>{error}</Text>}
       <BottomCTA>
         {step < 3 ? (
@@ -271,7 +280,8 @@ function Choice(p: { width: number; image: number | object; label: string; desc?
         <Image
           source={p.image as never}
           style={{ width: p.width - 4, height: ((p.width - 4) * 640) / 300 }} // 테두리(2px×2)만 빼고 카드를 꽉 채움
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory" // 한 번 그린 그림을 메모리에 들고 있어서 시트를 다시 열어도 바로 보임 (RN Image는 열 때마다 다시 읽음)
         />
       </Animated.View>
       <Text style={[font.label, s.cardLabel, { fontSize: p.small ? 13 : 15, color: p.selected ? color.text : color.grey600 }]}>
@@ -302,6 +312,8 @@ function Pill(p: { label: string; selected: boolean; onPress: () => void; grow?:
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
+  inSheet: { flexShrink: 1 }, // 시트 최대 높이(화면 92%)를 넘으면 스크롤 영역이 줄어들게
+  sheetScroll: { flexGrow: 0 }, // 내용 높이만큼만 (기본은 남는 공간을 다 차지)
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: space.xl, height: 32 },
   dots: { flexDirection: "row", gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.grey200 },
