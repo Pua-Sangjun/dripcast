@@ -3,6 +3,7 @@ import * as Location from "expo-location";
 import * as Calendar from "expo-calendar/legacy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
+import { loadAlarm } from "./morningAlarm";
 import { AppError, toAppError } from "./errors";
 import { askContextPermissions } from "./permissions";
 
@@ -78,12 +79,36 @@ export async function fetchRecommendation(previousItemIds: string[] = [], { save
     within(3000, getCoords(perm.location), FALLBACK),
     getTodayEventTitles(perm.calendar).catch(() => []),
   ]);
+  saveLocationForMorning(coords);
   const { data, error } = await supabase.functions.invoke<Recommendation>("recommend-outfit", {
     body: { ...coords, events, previousItemIds },
   });
   if (error) throw await toAppError(error);
   if (save) await saveTodayRec(data!, false);
   return data!;
+}
+
+/**
+ * 아침 알림을 켠 사람만: 서버가 아침에 날씨를 볼 대략적 위치를 프로필에 저장 (소수 둘째 자리 ≈ 1km).
+ * 위치를 못 잡아 기본값(서울)이면 저장 안 함. 실패해도 추천에는 영향 없음
+ */
+function saveLocationForMorning(c: { lat: number; lon: number }) {
+  if (c === FALLBACK) return;
+  loadAlarm().then(async (alarm) => {
+    if (!alarm) return;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const round = (v: number) => Math.round(v * 100) / 100;
+    await supabase.from("profiles").update({ last_lat: round(c.lat), last_lon: round(c.lon), location_at: new Date().toISOString() }).eq("user_id", user.id);
+  }).catch(() => {});
+}
+
+/** 서버가 아침에 미리 계산해 둔 오늘 추천 (아침 알림). 있으면 오늘 캐시로 저장하고 사진 주소를 새로 받아 반환 */
+export async function loadMorningRec(): Promise<{ rec: Recommendation; worn: boolean } | null> {
+  const { data } = await supabase.from("morning_recs").select("rec").eq("date", today()).maybeSingle();
+  if (!data?.rec) return null;
+  await saveTodayRec(data.rec as Recommendation, false);
+  return loadTodayRec();
 }
 
 // ---------- 오늘 추천 캐시 (앱을 열자마자 바로 보여주기) ----------

@@ -1,7 +1,9 @@
-// 아침 알림: 기기 안에서 매일 같은 시각에 울리는 알림 (서버 푸시 아님 → 무료 Apple 계정에서도 됨)
-// 알림은 기기마다 따로라 설정도 기기 저장소에
+// 아침 알림. 기본은 서버 푸시: 서버(morning-push)가 알림 시각에 그날 코디를 계산해 "네이비 가디건 + 생지 데님 어때요?"로 보냄
+// 푸시 토큰을 못 받으면(시뮬레이터·권한 문제 등) 기기 안에서 매일 같은 시각에 울리는 일반 알림으로 대신
+// 시각은 기기 저장소(이 기기 화면용)와 프로필(서버용)에 같이 저장
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
+import { supabase } from "./supabase";
 
 export type AlarmTime = { hour: number; minute: number };
 
@@ -40,7 +42,18 @@ export async function setAlarm(t: AlarmTime | null): Promise<boolean> {
     if (!perm.granted) return false;
   }
   await Notifications.cancelAllScheduledNotificationsAsync();
-  if (t) {
+  const pushToken = t ? await devicePushToken() : null;
+  // 서버에 알림 시각·푸시 토큰 저장. 토큰이 없으면 서버는 이 사람을 건너뜀
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    await supabase.from("profiles").update({
+      alarm_minutes: t ? t.hour * 60 + t.minute : null,
+      push_token: pushToken,
+      push_env: pushToken ? (__DEV__ ? "sandbox" : "production") : null, // 개발 빌드는 Apple 테스트 서버
+    }).eq("user_id", user.id);
+  }
+  // 푸시를 못 쓰면 기기 안 알림으로 대신 (코디 없이 "오늘 입을 옷 볼까요?")
+  if (t && !pushToken) {
     await Notifications.scheduleNotificationAsync({
       content: CONTENT,
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: t.hour, minute: t.minute },
@@ -48,4 +61,10 @@ export async function setAlarm(t: AlarmTime | null): Promise<boolean> {
   }
   await AsyncStorage.setItem(KEY, JSON.stringify(t));
   return true;
+}
+
+/** Apple 푸시 기기 토큰 (못 받으면 null). 5초 넘게 걸리면 포기 */
+async function devicePushToken(): Promise<string | null> {
+  const token = Notifications.getDevicePushTokenAsync().then((r) => (typeof r.data === "string" ? r.data : null)).catch(() => null);
+  return Promise.race([token, new Promise<null>((r) => setTimeout(() => r(null), 5000))]);
 }

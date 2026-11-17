@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import * as WebBrowser from "expo-web-browser";
-import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
+import { dressOutfit, fetchRecommendation, loadMorningRec, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
 import { shownPath } from "../lib/closet";
 import { toast, toastError } from "../lib/feedback";
@@ -71,7 +71,9 @@ export default function TodayScreen() {
 
   // 첫 진입: 오늘 받은 추천이 있으면 즉시 표시, 없으면 새로 받기
   useEffect(() => {
+    // 오늘 이미 본 추천 → 없으면 서버가 아침 알림 때 미리 계산해 둔 추천 → 그것도 없으면 새로 받기
     loadTodayRec()
+      .then((cached) => cached ?? loadMorningRec().catch(() => null))
       .then((cached) => {
         if (cached) {
           setRec(cached.rec);
