@@ -179,7 +179,6 @@ export default function ClosetScreen() {
   const theme = SEASON_THEME[season];
   const [allSeasons, setAllSeasons] = useState(false);
   const shown = items && !allSeasons ? items.filter((i) => inSeason(i, season)) : items;
-  const hidden = (items?.length ?? 0) - (shown?.length ?? 0);
 
   return (
     <View style={s.screen}>
@@ -210,16 +209,11 @@ export default function ClosetScreen() {
         )}
         {pending.length > 0 && <Uploads jobs={pending} />}
         {!!items?.length && (
-          <View style={{ gap: space.sm }}>
-            <Choices
-              options={[{ key: "season", label: `${theme.label}에 입는 옷` }, { key: "all", label: "전체" }]}
-              value={allSeasons ? "all" : "season"}
-              onChange={(v) => setAllSeasons(v === "all")}
-            />
-            {!allSeasons && hidden > 0 && (
-              <Text style={font.caption}>{`${theme.label}엔 잘 안 입는 옷 ${hidden}벌은 숨겼어요`}</Text>
-            )}
-          </View>
+          <Choices
+            options={[{ key: "season", label: theme.label }, { key: "all", label: "전체" }]}
+            value={allSeasons ? "all" : "season"}
+            onChange={(v) => setAllSeasons(v === "all")}
+          />
         )}
         <Wardrobe items={shown} onPress={setSelected} freshIds={freshIds} theme={theme} />
         {!!items?.length && <SeasonalPile season={season} active={focused} burstKey={burstKey} viewport={viewport} />}
