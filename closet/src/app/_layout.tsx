@@ -96,7 +96,7 @@ export default function RootLayout() {
         <Tabs.Screen
           name="my"
           options={{
-            title: "마이",
+            title: "마이페이지",
             tabBarIcon: ({ color, size }) => <SymbolView name="person" tintColor={color} size={size} />,
           }}
         />

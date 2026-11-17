@@ -118,7 +118,7 @@ export default function MyScreen() {
 
   return (
     <View style={s.screen}>
-      <ScreenTitle title="마이" />
+      <ScreenTitle title="마이페이지" />
       <ScrollView
         contentContainerStyle={s.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
