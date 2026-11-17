@@ -288,7 +288,7 @@ function Choice(p: { width: number; image: number | object; label: string; desc?
           source={p.image as never}
           style={{ width: p.width - 4, height: ((p.width - 4) * 640) / 300 }} // 테두리(2px×2)만 빼고 카드를 꽉 채움
           contentFit="contain"
-          cachePolicy="memory" // 한 번 그린 그림을 메모리에 들고 있어서 시트를 다시 열어도 바로 보임 (RN Image는 열 때마다 다시 읽음)
+          cachePolicy="memory-disk" // 앱이 켜질 때 미리 받아 둔 그림(profile.ts)을 그대로 씀 → 처음 열어도 바로 보임
         />
       </Animated.View>
       <Text style={[font.label, s.cardLabel, { fontSize: p.small ? 13 : 15, color: p.selected ? color.text : color.grey600 }]}>

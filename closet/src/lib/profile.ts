@@ -1,6 +1,7 @@
 // 사용자 실루엣·선호 — 처음 시작 화면에서 고르고, 오늘의 추천에서 언제든 변경
 import { useSyncExternalStore } from "react";
-import type { ImageSourcePropType } from "react-native";
+import { Image as RNImage, type ImageSourcePropType } from "react-native";
+import { Image } from "expo-image";
 import { supabase } from "./supabase";
 import { AppError } from "./errors";
 
@@ -121,6 +122,16 @@ const IMAGES: Record<BodySet, Record<Silhouette, ImageSourcePropType>> = {
     natural: require("../../assets/silhouettes/male-natural.png"),
   },
 };
+
+// 실루엣 그림 6장을 앱이 켜질 때 미리 받아 둠 (메모리+디스크): 시트를 처음 열 때도, 앱을 다시 켠 뒤에도 바로 보이게
+// (개발 중엔 그림을 개발 서버에서 받아와서 처음 열 때 회색 카드만 보였음)
+Image.prefetch(
+  Object.values(IMAGES)
+    .flatMap((set) => Object.values(set))
+    .map((src) => RNImage.resolveAssetSource(src as number)?.uri)
+    .filter((uri): uri is string => !!uri),
+  "memory-disk",
+).catch(() => {});
 
 /** "잘 모르겠어요"면 가운데 체형 이미지 */
 export const silhouetteImage = (set: BodySet, s: Silhouette | null) => IMAGES[set][s ?? "wave"];
