@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Image as RNImage, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
+import { SymbolView } from "expo-symbols";
 import * as WebBrowser from "expo-web-browser";
 import { dressOutfit, fetchRecommendation, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
 import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
@@ -174,11 +175,6 @@ export default function TodayScreen() {
                 <ItemList rec={rec} />
               </>
             )}
-            {busy !== "next" && !!rec.tip && (
-              <View style={s.tip}>
-                <Text style={[font.body, { fontSize: 15, color: color.grey600 }]}>{rec.tip}</Text>
-              </View>
-            )}
             {busy !== "next" && !!rec.buy?.length && <BuyCard buy={rec.buy} />}
           </ScrollView>
 
@@ -214,7 +210,7 @@ export default function TodayScreen() {
 // 기온 → 느낌 (아침·낮 따로 보여줌)
 const feel = (t: number) => (t <= 4 ? "추워요" : t <= 11 ? "쌀쌀해요" : t <= 16 ? "선선해요" : t <= 22 ? "포근해요" : t <= 27 ? "더워요" : "무더워요");
 
-/** 무엇을 보고 골랐는지: 아침·낮 기온과 느낌, 오늘 일정, 비 */
+/** 무엇을 보고 골랐는지: 아침·낮 기온과 느낌, 오늘 일정, 비, 오늘 팁 한 줄 (날씨 얘기라 한 칸에 모음) */
 function Situation({ rec }: { rec: Recommendation }) {
   const { min, max, pop, rain } = rec.weather;
   const schedules = rec.schedules ?? []; // 예전에 받아둔 추천에는 일정 정보가 없음 → 아무것도 안 보여줌
@@ -225,11 +221,13 @@ function Situation({ rec }: { rec: Recommendation }) {
         <View style={s.tempDivider} />
         <Temp label="낮" value={max} />
       </View>
-      <View style={s.chips}>
-        {schedules.slice(0, 3).map((t) => <Chip key={t} label={t} />)}
-        {rec.schedules?.length === 0 && <Chip label="일정 없는 날" />}
-        {rain ? <Chip label={`비 예보 ${pop}%`} /> : pop >= 30 && <Chip label={`강수 ${pop}%`} />}
-      </View>
+      {(schedules.length > 0 || pop >= 30) && (
+        <View style={s.chips}>
+          {schedules.slice(0, 3).map((t) => <Chip key={t} label={t} />)}
+          {rain ? <Chip label={`비 예보 ${pop}%`} /> : pop >= 30 && <Chip label={`강수 ${pop}%`} />}
+        </View>
+      )}
+      {!!rec.tip && <Text style={[font.caption, { color: color.grey600 }]}>{rec.tip}</Text>}
     </View>
   );
 }
@@ -244,7 +242,7 @@ function Temp({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** 고른 옷: 내 옷 사진 + 고른 이유, 누르면 옷장에서 그 옷 상세 */
+/** 고른 옷: 내 옷 사진 + 이름, 누르면 옷장에서 그 옷 상세 (옷마다 이유는 화면이 길어져서 읽어주기에만) */
 function ItemList({ rec }: { rec: Recommendation }) {
   const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
   return (
@@ -265,7 +263,6 @@ function ItemList({ rec }: { rec: Recommendation }) {
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={font.caption}>{LABEL[i.category] ?? i.category}</Text>
             <Text style={font.label} numberOfLines={1}>{i.tags.name_ko ?? i.color}</Text>
-            {!!i.why && <Text style={[font.caption, { color: color.grey600 }]}>{i.why}</Text>}
           </View>
         </Pressable>
       ))}
@@ -273,29 +270,23 @@ function ItemList({ rec }: { rec: Recommendation }) {
   );
 }
 
-const LACK_TITLE = { thin: "오늘 날씨엔 옷장에 두꺼운 {c}가 없어요", thick: "오늘 날씨엔 옷장에 얇은 {c}가 없어요", none: "옷장에 {c}가 없어요" };
+const LACK_TITLE = { thin: "두꺼운 {c}가 없어요", thick: "얇은 {c}가 없어요", none: "{c}가 없어요" };
 
-/** 오늘 기온에 맞는 옷이 옷장에 없을 때: 무엇이 부족한지 + 사면 좋을 옷 (무신사 검색으로 연결) */
+/** 오늘 기온에 맞는 옷이 옷장에 없을 때: 부족한 것 한 줄씩, 누르면 사면 좋을 옷을 무신사에서 검색 */
 function BuyCard({ buy }: { buy: NonNullable<Recommendation["buy"]> }) {
-  const first = buy[0];
-  const title = LACK_TITLE[first.lack].replace("{c}", LABEL[first.category]) + (buy.length > 1 ? ` 외 ${buy.length - 1}개` : "");
   return (
     <View style={s.buy}>
-      <Text style={font.label}>{title}</Text>
-      <Text style={font.caption}>이런 옷이 있으면 좋아요</Text>
       {buy.map((b) => (
         <Pressable
           key={b.category}
           onPress={() => WebBrowser.openBrowserAsync(`https://www.musinsa.com/search/goods?keyword=${encodeURIComponent(b.name)}`)}
           style={({ pressed }) => [s.buyRow, pressed && { backgroundColor: color.grey100 }]}
           accessibilityRole="link"
-          accessibilityLabel={`${b.name}${b.why ? `, ${b.why}` : ""}, 무신사에서 찾아보기`}
+          accessibilityLabel={`${LACK_TITLE[b.lack].replace("{c}", LABEL[b.category])}, ${b.name} 무신사에서 찾아보기`}
         >
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={font.label}>{b.name}</Text>
-            {!!b.why && <Text style={[font.caption, { color: color.grey600 }]}>{b.why}</Text>}
-          </View>
-          <Text style={[font.caption, { color: color.grey600 }]}>무신사에서 보기</Text>
+          <Text style={[font.label, { flex: 1 }]}>{LACK_TITLE[b.lack].replace("{c}", LABEL[b.category])}</Text>
+          <Text style={[font.caption, { color: color.grey600 }]}>찾아보기</Text>
+          <SymbolView name="chevron.right" tintColor={color.grey400} size={12} />
         </Pressable>
       ))}
     </View>
@@ -341,8 +332,7 @@ const s = StyleSheet.create({
   itemRow: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.sm, borderRadius: radius.md },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: color.surface, overflow: "hidden" },
   img: { width: "100%", height: "100%" },
-  tip: { padding: space.lg, borderRadius: radius.md, backgroundColor: color.grey50 },
-  buy: { gap: space.sm, padding: space.lg, borderRadius: radius.md, borderWidth: 1, borderColor: color.grey200 },
+  buy: { paddingHorizontal: space.lg, paddingVertical: space.xs, borderRadius: radius.md, borderWidth: 1, borderColor: color.grey200 },
   buyRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, borderRadius: radius.sm },
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
   meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
