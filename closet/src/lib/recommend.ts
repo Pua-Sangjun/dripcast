@@ -100,6 +100,13 @@ export async function saveTodayRec(rec: Recommendation, worn: boolean) {
   await AsyncStorage.setItem(await cacheKey(), JSON.stringify(v)).catch(() => {});
 }
 
+/** 오늘 받은 추천의 날씨만 (기기 저장소만 읽음, 사진 주소 서명 없음). 옷장 계절 판단용 */
+export async function loadTodayWeather(): Promise<{ min: number; max: number } | null> {
+  const raw = await AsyncStorage.getItem(await cacheKey()).catch(() => null);
+  const c = raw ? (JSON.parse(raw) as Cached) : null;
+  return c?.date === today() ? c.rec.weather : null;
+}
+
 /** 오늘 받은 추천이 있으면 이미지 URL만 새로 서명해서 반환 (서명 URL은 1시간 만료) */
 export async function loadTodayRec(): Promise<{ rec: Recommendation; worn: boolean } | null> {
   const raw = await AsyncStorage.getItem(await cacheKey()).catch(() => null);

@@ -19,7 +19,7 @@ import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../ui/
 import { Wardrobe } from "../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
 import { SEASON_THEME, inSeason, seasonOf } from "../lib/season";
-import { loadTodayRec } from "../lib/recommend";
+import { loadTodayWeather } from "../lib/recommend";
 import { color, font, radius, space } from "../ui/theme";
 
 const MAX_PICK = 10;
@@ -171,10 +171,11 @@ export default function ClosetScreen() {
   const empty = items !== null && items.length === 0 && pending.length === 0;
 
   // 이번 계절에 입을 옷만 (기본) / 전체. 계절은 오늘의 추천에서 받아둔 날씨를 우선 (없으면 날짜)
+  // 탭에 들어올 때마다 다시 읽음: 추천을 나중에 받았거나 날이 바뀐 경우도 맞게 (기기 저장소만 읽어서 가벼움)
   const [temp, setTemp] = useState<{ min: number; max: number }>();
-  useEffect(() => {
-    loadTodayRec().then((r) => r && setTemp(r.rec.weather)).catch(() => {});
-  }, []);
+  useFocusEffect(useCallback(() => {
+    loadTodayWeather().then((w) => setTemp(w ?? undefined)).catch(() => {});
+  }, []));
   const season = seasonOf(new Date(), temp);
   const theme = SEASON_THEME[season];
   const [allSeasons, setAllSeasons] = useState(false);
