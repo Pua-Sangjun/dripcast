@@ -18,7 +18,7 @@ import { ItemFacts, hasWarmth } from "../ui/ItemFacts";
 import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
 import { Wardrobe } from "../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
-import { SEASON_THEME, inSeason, seasonOf } from "../lib/season";
+import { SEASON_THEME, inSeason, seasonOf, type Season } from "../lib/season";
 import { loadTodayWeather } from "../lib/recommend";
 import { color, font, radius, space } from "../ui/theme";
 
@@ -176,7 +176,13 @@ export default function ClosetScreen() {
   useFocusEffect(useCallback(() => {
     loadTodayWeather().then((w) => setTemp(w ?? undefined)).catch(() => {});
   }, []));
-  const season = seasonOf(new Date(), temp);
+  // 개발 빌드에서만: 계절 아이콘을 누르면 봄 → 여름 → 가을 → 겨울 → 자동(오늘 계절)으로 미리보기
+  const [previewSeason, setPreviewSeason] = useState<Season | null>(null);
+  const nextPreview = () => {
+    const order: (Season | null)[] = ["spring", "summer", "autumn", "winter", null];
+    setPreviewSeason(order[(order.indexOf(previewSeason) + 1) % order.length]);
+  };
+  const season = previewSeason ?? seasonOf(new Date(), temp);
   const theme = SEASON_THEME[season];
   const [allSeasons, setAllSeasons] = useState(false);
   const shown = items && !allSeasons ? items.filter((i) => inSeason(i, season)) : items;
@@ -186,11 +192,16 @@ export default function ClosetScreen() {
       <ScreenTitle
         title="옷장"
         subtitle={shown ? `${theme.label} 옷장 · ${shown.length}벌` : " "}
-        // 아이콘만 있으면 무엇인지 몰라서 글자로. 계절은 부제목("가을 옷장")에 있어서 장식 아이콘은 뺌
+        // 링크 추가는 아이콘만 있으면 무엇인지 몰라서 글자 버튼으로. 계절 아이콘은 계절 색 장식(눌리지 않음)
         right={
-          <Pressable onPress={addByText} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
-            <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
-          </Pressable>
+          <View style={s.titleRight}>
+            <Pressable onPress={addByText} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
+              <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
+            </Pressable>
+            <Pressable onPress={nextPreview} disabled={!__DEV__} hitSlop={8} accessibilityLabel={`${theme.label} 옷장`}>
+              <SymbolView name={theme.symbol} tintColor={theme.accent} size={26} />
+            </Pressable>
+          </View>
         }
       />
 
@@ -459,6 +470,7 @@ function ItemDetail(p: {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
+  titleRight: { flexDirection: "row", alignItems: "center", gap: space.md },
   linkBtn: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xxl },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
