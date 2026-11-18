@@ -56,15 +56,11 @@ export default function TodayScreen() {
     }
   }, [show]);
 
-  // "다른 거"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디(입힌 그림까지)를 미리 받아둠
+  // "다른 거"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디를 미리 받아둠.
+  // 입힌 그림은 미리 만들지 않음: 이미지 생성이 가장 비싸서, 실제로 화면에 나올 때(show → dress)만
   const ahead = useRef<{ after: string; next: Promise<Recommendation> } | null>(null);
   const prefetch = (cur: Recommendation) => {
-    const next = fetchRecommendation(cur.outfit.item_ids, { save: false }).then(async (r) => {
-      if (!hasProfile) return r;
-      const dressed = await dressOutfit(r).catch(() => r);
-      if (dressed.dressed) Image.prefetch(dressed.dressed.url).catch(() => {});
-      return dressed;
-    });
+    const next = fetchRecommendation(cur.outfit.item_ids, { save: false });
     next.catch(() => {});
     ahead.current = { after: cur.outfit.id, next };
   };
