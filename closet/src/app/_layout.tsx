@@ -118,6 +118,13 @@ export default function RootLayout() {
           }}
         />
         <Tabs.Screen
+          name="history"
+          options={{
+            title: "기록",
+            tabBarIcon: ({ color, size }) => <SymbolView name="calendar" tintColor={color} size={size} />,
+          }}
+        />
+        <Tabs.Screen
           name="my"
           options={{
             title: "마이페이지",
