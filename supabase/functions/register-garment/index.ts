@@ -171,7 +171,10 @@ async function checkCutouts(imgB64: string, mime: string, a: string, b: string |
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
   if (!text) throw new Error("check: empty response");
   const r = JSON.parse(text) as { best: "A" | "B" | "none"; problems: string[] };
-  return { best: r.best === "B" && !b ? "A" : r.best, problems: r.problems ?? [] };
+  const best = r.best === "B" && !b ? "A" : r.best;
+  const problems = r.problems ?? [];
+  // A를 고르면서 A의 문제(사람·옷걸이 등)를 같이 적는 경우가 있음 → 깨끗하지 않으니 AI 상품컷으로
+  return { best: best === "A" && problems.length ? "none" as const : best, problems };
 }
 
 async function verifyCutout(p: {
