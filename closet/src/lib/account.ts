@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
 import type { Provider } from "./auth";
+import { fetchItems, type ClosetItem } from "./closet";
 
 export type Account = {
   provider: Provider | null;
@@ -23,7 +24,11 @@ export function useIsAdmin() {
   return admin;
 }
 
-export type Stats = { items: number; wornDaysThisMonth: number };
+export type Stats = {
+  items: number;
+  topWorn: (ClosetItem & { times: number })[]; // 이번 달 많이 입은 옷 3벌
+  unworn: { count: number; items: ClosetItem[] }; // 이번 달 한 번도 안 입은 옷 (사진은 최근 등록 4벌)
+};
 
 export async function loadAccount(): Promise<Account> {
   const { data: { user } } = await supabase.auth.getUser();
@@ -57,12 +62,22 @@ export async function loadStats(): Promise<Stats> {
   const first = new Date();
   first.setDate(1);
   const [items, logs] = await Promise.all([
-    supabase.from("items").select("id", { count: "exact", head: true }),
-    supabase.from("wear_logs").select("worn_on").gte("worn_on", first.toLocaleDateString("sv-SE")),
+    supabase.from("items").select("id").order("created_at", { ascending: false }),
+    supabase.from("wear_logs").select("item_id").gte("worn_on", first.toLocaleDateString("sv-SE")),
+  ]);
+  const rows = logs.data ?? [];
+  const times = new Map<string, number>();
+  for (const l of rows) times.set(l.item_id, (times.get(l.item_id) ?? 0) + 1);
+  const topIds = [...times].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => id);
+  const unwornIds = (items.data ?? []).map((i) => i.id).filter((id) => !times.has(id));
+  const [top, unworn] = await Promise.all([
+    fetchItems(topIds).catch(() => []),
+    fetchItems(unwornIds.slice(0, 4)).catch(() => []),
   ]);
   return {
-    items: items.count ?? 0,
-    wornDaysThisMonth: new Set((logs.data ?? []).map((l) => l.worn_on)).size,
+    items: items.data?.length ?? 0,
+    unworn: { count: unwornIds.length, items: unworn },
+    topWorn: top.map((i) => ({ ...i, times: times.get(i.id) ?? 0 })),
   };
 }
 

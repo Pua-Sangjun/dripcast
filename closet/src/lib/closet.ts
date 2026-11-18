@@ -46,9 +46,20 @@ async function sign(paths: string[]) {
 export async function fetchCloset(): Promise<ClosetItem[]> {
   const { data, error } = await supabase.from("items").select(COLUMNS).order("created_at", { ascending: false });
   if (error) throw new AppError("network", "옷장을 불러오지 못했어요");
-  const rows = (data ?? []) as Omit<ClosetItem, "imageUrl" | "imageKey">[];
-  if (!rows.length) return [];
+  return withListImages((data ?? []) as Omit<ClosetItem, "imageUrl" | "imageKey">[]);
+}
 
+/** 고른 옷들만 (ids 순서대로) + 목록용 이미지. 지운 옷은 빠짐 */
+export async function fetchItems(ids: string[]): Promise<ClosetItem[]> {
+  if (!ids.length) return [];
+  const { data } = await supabase.from("items").select(COLUMNS).in("id", ids);
+  const rows = (data ?? []) as Omit<ClosetItem, "imageUrl" | "imageKey">[];
+  rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  return withListImages(rows);
+}
+
+async function withListImages(rows: Omit<ClosetItem, "imageUrl" | "imageKey">[]): Promise<ClosetItem[]> {
+  if (!rows.length) return [];
   const keys = rows.map(listPath);
   const urls = await sign(keys);
   return rows.map((r, n) => ({ ...r, imageUrl: urls[n], imageKey: keys[n] }));

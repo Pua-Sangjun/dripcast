@@ -12,7 +12,7 @@ import { ProfileSetup } from "../ui/ProfileSetup";
 import { RoutineSheet } from "../ui/RoutineSheet";
 import { Row, Section } from "../ui/ListRows";
 import { ScreenTitle, Skeleton } from "../ui/components";
-import { color, font, space } from "../ui/theme";
+import { color, font, radius, space } from "../ui/theme";
 
 const PROVIDER_NAME = { kakao: "카카오", google: "Google", apple: "Apple" } as const;
 
@@ -136,7 +136,6 @@ export default function MyScreen() {
                   {[
                     `${account.provider ? PROVIDER_NAME[account.provider] : "소셜"}로 로그인`,
                     stats && `옷장 ${stats.items}벌`,
-                    stats && `이번 달 ${stats.wornDaysThisMonth}일 입음`,
                   ].filter(Boolean).join(" · ")}
                 </Text>
               </View>
@@ -145,6 +144,8 @@ export default function MyScreen() {
           )}
 
         </View>
+
+        <TopWornCard stats={stats} />
 
         {/* 추천에 반영되는 것끼리 한 상자 (고정 일정은 캘린더에 안 적는 일정) */}
         <Section title="추천에 쓰는 정보">
@@ -181,7 +182,57 @@ export default function MyScreen() {
   );
 }
 
+/** 이번 달 많이 입은 옷 3벌 (날짜별 기록은 기록 탭). "이거 입을래요"를 누를수록 채워짐 */
+function TopWornCard({ stats }: { stats: Stats | null }) {
+  const month = new Date().getMonth() + 1;
+  if (!stats) return <Skeleton style={{ height: 150, borderRadius: radius.lg }} />;
+  return (
+    <View style={s.card}>
+      <Text style={font.label}>{month}월에 자주 입은 옷</Text>
+      {stats.topWorn.length ? (
+        <View style={s.topRow}>
+          {stats.topWorn.map((i) => (
+            <Pressable
+              key={i.id}
+              style={s.topItem}
+              onPress={() => router.navigate({ pathname: "/closet", params: { item: i.id } })}
+              accessibilityRole="button"
+              accessibilityLabel={`${i.tags.name_ko ?? i.color}, ${i.times}번 입음`}
+            >
+              <Image source={{ uri: i.imageUrl ?? undefined, cacheKey: i.imageKey }} style={s.topImage} contentFit="contain" />
+              <Text style={font.caption}>{i.times}번</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Text style={font.caption}>{"오늘의 추천에서 '이거 입을래요'를 누르면 여기에 쌓여요"}</Text>
+      )}
+
+      {/* 자주 입은 옷의 짝: 옷장을 고르게 입도록 */}
+      {stats.unworn.count > 0 && (
+        <Pressable onPress={() => router.navigate("/closet")} style={{ gap: space.sm }} accessibilityRole="button" accessibilityLabel={`${month}월에 안 입은 옷 ${stats.unworn.count}벌, 옷장 보기`}>
+          <View style={s.unwornHead}>
+            <Text style={font.label}>{month}월에 안 입은 옷 {stats.unworn.count}벌</Text>
+            <SymbolView name="chevron.right" tintColor={color.grey400} size={13} />
+          </View>
+          <View style={s.topRow}>
+            {stats.unworn.items.map((i) => (
+              <Image key={i.id} source={{ uri: i.imageUrl ?? undefined, cacheKey: i.imageKey }} style={s.unwornImage} contentFit="contain" />
+            ))}
+          </View>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50, gap: space.lg },
+  topRow: { flexDirection: "row", gap: space.sm },
+  topItem: { flex: 1, alignItems: "center", gap: space.xs },
+  unwornHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  unwornImage: { flex: 1, aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
+  topImage: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xxl, gap: space.xl },
   profileRow: { flexDirection: "row", alignItems: "center", gap: space.md },
