@@ -143,10 +143,15 @@ export default function ClosetScreen() {
       try {
         const page = await fetchProductPage(url);
         enqueue([page.uri], page.title ?? (rest || undefined));
-      } catch (e) {
-        // 사진을 막아 둔 쇼핑몰: 이름은 살려서 앨범에서 사진만 고르게
-        toast(messageOf(e), "info");
-        pick(false, rest || undefined);
+      } catch {
+        // 사진을 막아 둔 쇼핑몰(네이버 스마트스토어 등): 이유를 먼저 보여주고, 이름은 살려서 앨범에서 사진만 고르게
+        // (토스트 뒤에 바로 앨범을 열면 안내가 가려져서 왜 앨범이 떴는지 모름)
+        const ok = await confirm({
+          title: "이 쇼핑몰은 사진을 가져올 수 없어요",
+          message: "상품 사진을 저장하거나 캡처해서 앨범에서 골라주세요",
+          confirmLabel: "앨범에서 고르기",
+        });
+        if (ok) pick(false, rest || undefined);
       }
     });
 
