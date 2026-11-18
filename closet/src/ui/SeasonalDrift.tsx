@@ -60,9 +60,11 @@ export type Viewport = { y: number; h: number };
 
 const FALL_SPEED = 150; // 초당 떨어지는 거리(pt). 멀리서 떨어질수록 오래
 const KEEP = 30; // 묻혀서 남는 잎 최대 수 (넘으면 가장 오래된 잎부터 스르르 사라짐)
-// 옷장을 열거나 새로고침할 때 한꺼번에 떨어지는 잎 수. 이것만 떨어지고 멈춤
+// 옷장을 열거나 새로고침할 때 한꺼번에 떨어지는 조각 수. 이것만 떨어지고 멈춤
 // (끝없이 떨어지게 하면 옷장을 보는 내내 계산이 돌아서, 열 때 잠깐만)
-const BURST = 4;
+// 봄은 쌓이지 않고 흩날리는 느낌이라 많이, 4초쯤에 걸쳐 (가을·겨울은 몇 장이 내려앉음)
+const BURST: Record<Season, number> = { spring: 22, summer: 0, autumn: 4, winter: 4 };
+const RAIN: Partial<Record<Season, boolean>> = { spring: true }; // 내려앉지 않고 화면 아래까지 날리다 흐려짐
 const SWAY_IN = [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1];
 const swayOut = (a: number) => [0, a, 0, -a, 0, a, 0, -a, 0]; // 떨어지는 동안 좌우 두 번 왕복
 
@@ -95,12 +97,12 @@ function FallingLeaves({ season, active, burstKey, surface, viewport, pileY }: {
       const kind = pick(cfg.kinds, Math.random());
       const h = drawnHeight(kind, size);
       const rest = SCENE_H[season] - surface(x) - h * 0.4; // 윗면보다 조금 아래: 아래쪽 60%가 앞층 조각에 가려 묻힘
-      const lands = rest <= screenBottom; // 더미가 화면에 보일 때만 묻힘
+      const lands = !RAIN[season] && rest <= screenBottom; // 더미가 화면에 보일 때만 묻힘
       if (still && !lands) return; // 동작 줄이기: 화면을 가로지르는 움직임은 없음
       const leaf: Leaf = {
         id: id++, x, size, kind,
         start: Math.min(start, rest) - h * 1.5,
-        end: lands ? rest : screenBottom,
+        end: lands || screenBottom === Infinity ? rest : screenBottom,
         lands,
         sway: rand(10, 22) * (Math.random() < 0.5 ? -1 : 1),
         spin: rand(120, 300) * (Math.random() < 0.5 ? -1 : 1),
@@ -129,7 +131,8 @@ function FallingLeaves({ season, active, burstKey, surface, viewport, pileY }: {
     AccessibilityInfo.isReduceMotionEnabled().catch(() => false).then((still) => {
       if (!alive) return;
       // 열거나 새로고침할 때 몇 장만 떨어지고 끝
-      for (let i = 0; i < BURST; i++) timers.push(setTimeout(() => drop(still), i * rand(150, 350)));
+      const n = BURST[season];
+      for (let i = 0; i < n; i++) timers.push(setTimeout(() => drop(still), i * (n > 8 ? rand(120, 240) : rand(150, 350))));
     });
     return () => {
       alive = false;
