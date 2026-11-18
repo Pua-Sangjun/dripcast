@@ -10,6 +10,7 @@ import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, toast, toastError } from "../lib/feedback";
 import { ALARM_TIMES, DEFAULT_ALARM, alarmLabel, loadAlarm, notificationsAllowed, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
 import { openPrivacy, openTerms } from "../lib/policies";
+import { tour } from "../lib/tour";
 import { openNotificationSettings } from "../../modules/app-settings/src";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Row, Section, ToggleRow } from "../ui/ListRows";
@@ -123,6 +124,15 @@ export default function SettingsScreen() {
               label="알림 1분 뒤 시험"
               onPress={async () =>
                 toast((await testAlarmInAMinute()) ? "1분 뒤에 울려요. 홈 화면으로 나가 있어요" : "설정 앱에서 알림을 허용해주세요", "info")}
+            />
+            <Row
+              label="온보딩 다시 보기"
+              onPress={() => {
+                // 바로 옷장에서 다시 시작 (이미 있는 옷은 안 세고 새로 올린 옷으로만 넘어감)
+                router.back();
+                router.navigate("/closet");
+                setTimeout(() => tour.start(true), 400);
+              }}
             />
             <Text style={[font.caption, s.devText]}>
               {cutout
