@@ -106,9 +106,12 @@ export async function registerGarment(photoUri: string, title?: string): Promise
   return data;
 }
 
+const DESKTOP_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
 /** 상품 페이지의 대표 사진 주소와 제목. 쇼핑몰 대부분이 링크 공유용으로 og:image·og:title을 넣어 둠 (막아 둔 곳은 null) */
 export async function productPage(url: string): Promise<{ image?: string; title?: string } | null> {
-  const res = await fetch(url).catch(() => null);
+  // 쇼핑몰 공유 링크(지그재그 등)는 iPhone이 열면 "앱으로 열기" 중간 페이지를 줘서 상품 사진이 없음 → PC 브라우저로 요청
+  const res = await fetch(url, { headers: { "User-Agent": DESKTOP_UA } }).catch(() => null);
   if (!res?.ok) return null;
   const html = await res.text();
   // <meta property="og:image" content="..."> (속성 순서는 쇼핑몰마다 달라서 태그를 찾고 content만 뽑음)
