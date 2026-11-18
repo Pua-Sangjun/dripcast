@@ -15,8 +15,6 @@ import { confirm, toast, toastError } from "../../lib/feedback";
 import { haptic } from "../../lib/haptics";
 import { askPickPermission } from "../../lib/permissions";
 import { ItemFacts, hasWarmth } from "../../ui/ItemFacts";
-import { CoachTarget } from "../../ui/Tour";
-import { tour, useTour } from "../../lib/tour";
 import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../../ui/components";
 import { Wardrobe } from "../../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../../ui/SeasonalDrift";
@@ -92,30 +90,6 @@ export default function ClosetScreen() {
   }, [verifying, items, reload]);
 
   const pending = jobs.filter((j) => j.status !== "done");
-
-  // 처음 안내: 상의 → 하의 순서로 직접 올리게 하고, 둘 다 걸리면 오늘의 추천으로
-  const { step } = useTour();
-  const working = pending.some((j) => j.status === "queued" || j.status === "working");
-  // 다시 보기면 안내를 시작할 때 있던 옷은 빼고 셈 (처음 쓰는 사람은 원래 옷이 없음)
-  const [before, setBefore] = useState<Set<string> | null>(null);
-  if (step === "closet" && items && !before) setBefore(new Set(tour.fresh ? items.map((i) => i.id) : []));
-  if (step !== "closet" && before) setBefore(null); // 다음에 다시 보기를 하면 그때 있던 옷 기준으로
-  const added = items?.filter((i) => !before?.has(i.id));
-  const hasTop = !!added?.some((i) => i.category === "top");
-  const hasBottom = !!added?.some((i) => i.category === "bottom");
-  useEffect(() => {
-    if (step !== "closet") return;
-    if (hasTop && hasBottom && !working) {
-      tour.go("today");
-      router.navigate("/today");
-      return;
-    }
-    tour.say(
-      working ? "배경을 지우고 옷 정보를 정리하는 중이에요…"
-      : !hasTop ? "먼저 자주 입는 상의 하나를\n올려볼까요?"
-      : "좋아요! 이번엔 하의 한 벌을 올려주세요",
-    );
-  }, [step, hasTop, hasBottom, working]);
 
   // 옷장 탭을 보고 있을 때만 더미 위로 잎이 떨어짐 (다른 탭에선 멈춰서 배터리 아끼기)
   const [focused, setFocused] = useState(true);
@@ -267,12 +241,10 @@ export default function ClosetScreen() {
         {!!items?.length && <SeasonalPile season={season} active={focused} burstKey={burstKey} viewport={viewport} />}
       </ScrollView>
 
-      <CoachTarget id="closet.add">
-        <BottomCTA overTabBar>
-          <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
-          <Button label="촬영하기" onPress={() => pick(true)} />
-        </BottomCTA>
-      </CoachTarget>
+      <BottomCTA overTabBar>
+        <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
+        <Button label="촬영하기" onPress={() => pick(true)} />
+      </BottomCTA>
 
       <ItemSheet
         item={selected}

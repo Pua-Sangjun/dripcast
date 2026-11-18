@@ -13,8 +13,6 @@ import { silhouetteImage, useProfile } from "../../lib/profile";
 import { DressedLook } from "../../ui/DressedLook";
 import { BottomSheet } from "../../ui/BottomSheet";
 import { ProfileSetup } from "../../ui/ProfileSetup";
-import { CoachTarget } from "../../ui/Tour";
-import { tour } from "../../lib/tour";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../../ui/components";
 import { color, font, radius, space } from "../../ui/theme";
 
@@ -92,7 +90,6 @@ export default function TodayScreen() {
 
   const onNext = async () => {
     if (!rec) return;
-    if (tour.step === "today") tour.go("alarm"); // 처음 안내: 둘 중 하나를 눌러보면 다음(아침 알림)
     haptic("light");
     setBusy("next");
     const ready = ahead.current?.after === rec.outfit.id ? ahead.current.next : null;
@@ -112,7 +109,6 @@ export default function TodayScreen() {
   // 누르는 즉시 완료로 보여주고, 실패하면 되돌림
   const onWorn = async () => {
     if (!rec) return;
-    if (tour.step === "today") tour.go("alarm");
     setWorn(true);
     try {
       await markWorn(rec);
@@ -180,12 +176,10 @@ export default function TodayScreen() {
             {busy !== "next" && !!rec.buy?.length && <BuyCard buy={rec.buy} />}
           </ScrollView>
 
-          <CoachTarget id="today.cta">
-            <BottomCTA overTabBar>
-              <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
-              <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
-            </BottomCTA>
-          </CoachTarget>
+          <BottomCTA overTabBar>
+            <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
+            <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
+          </BottomCTA>
         </>
       )}
 

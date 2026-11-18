@@ -9,9 +9,6 @@ import { LoginScreen } from "../ui/Login";
 import { loadProfile, useProfile } from "../lib/profile";
 import { syncAlarmPermission } from "../lib/morningAlarm";
 import { ProfileSetup } from "../ui/ProfileSetup";
-import { TourOverlay } from "../ui/Tour";
-import { tour } from "../lib/tour";
-import { markOnboarded, needsOnboarding } from "../lib/onboarding";
 import { SplashOverlay } from "../ui/SplashOverlay";
 import { FeedbackHost } from "../ui/FeedbackHost";
 import { color } from "../ui/theme";
@@ -74,40 +71,12 @@ export default function RootLayout() {
     return () => sub.remove();
   }, [userId]);
 
-  // 처음 로그인: 실루엣을 고른 뒤 옷 2벌 → 첫 추천 → 아침 알림 (null = 확인 중)
-  const [onboarding, setOnboarding] = useState<boolean | null>(null);
-  const hasProfile = !!profile;
-  useEffect(() => {
-    if (!userId || !hasProfile) return;
-    let alive = true;
-    needsOnboarding(userId)
-      .then((v) => {
-        if (!alive) return;
-        setOnboarding(v);
-        // 실제 옷장 화면에서 시작: 올리기 버튼을 밝게 뚫어 직접 누르게
-        if (v) setTimeout(() => {
-          tour.start(false);
-          router.navigate("/closet");
-        }, 300);
-      })
-      .catch(() => alive && setOnboarding(false));
-    return () => {
-      alive = false;
-    };
-  }, [userId, hasProfile]);
-  const finishOnboarding = useCallback(() => {
-    if (userId) markOnboarded(userId);
-    tour.go(null);
-    setOnboarding(false);
-  }, [userId]);
-
   const [showSplash, setShowSplash] = useState(true);
   const hideSplash = useCallback(() => setShowSplash(false), []);
 
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {renderContent()}
-      <TourOverlay onDone={finishOnboarding} />
       <FeedbackHost />
       {showSplash && <SplashOverlay ready={ready} onDone={hideSplash} />}
     </View>
@@ -118,7 +87,6 @@ export default function RootLayout() {
     if (!ready || switching) return <View style={s.center} />;
     if (!userId) return <LoginScreen />;
     if (profile === null) return <ProfileSetup onDone={() => {}} />;
-    if (onboarding === null && profile) return <View style={s.center} />;
 
     return (
       // 탭들 위에 설정이 쌓이는 구조 (탭 안의 숨은 화면으로 두면 이동이 첫 화면으로 떨어짐)
