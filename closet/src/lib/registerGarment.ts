@@ -121,7 +121,7 @@ export async function productPage(url: string): Promise<{ image?: string; title?
 
 /** 상품 링크 → 대표 사진(기기에 받아 둔 경로)과 페이지 제목 */
 export async function fetchProductPage(url: string): Promise<{ uri: string; title: string | undefined }> {
-  const fail = new AppError("unknown", "상품 페이지에서 사진을 찾지 못했어요. 사진을 저장해서 앨범에서 올려주세요");
+  const fail = new AppError("unknown", "상품 페이지에서 사진을 가져오지 못했어요. 앨범에서 골라주세요");
   const page = await productPage(url);
   if (!page?.image) throw fail;
   const file = await File.downloadFileAsync(page.image, new File(Paths.cache, `link-${Date.now()}.jpg`)).catch(() => null);

@@ -132,16 +132,21 @@ export default function ClosetScreen() {
     Alert.prompt("링크나 상품명으로 추가", "상품 링크를 붙여넣으면 사진과 이름을 가져와요.\n상품명만 적으면 사진은 앨범에서 골라요.", async (text) => {
       const input = text.trim();
       if (!input) return;
-      if (!/^https?:\/\//i.test(input)) return pick(false, input);
+      // 쇼핑몰 앱의 "공유 → 복사"는 "[무신사] 상품명 https://…"처럼 글자 뒤에 링크가 붙어 와서, 글 안에서 링크를 찾음
+      const url = input.match(/https?:\/\/\S+/i)?.[0];
+      const rest = url ? input.replace(url, "").replace(/^\s*\[[^\]]*\]\s*/, "").trim() : input; // 앞의 [쇼핑몰명]은 뗌
+      if (!url) return pick(false, input);
       if ((await remainingToday()) - pending.filter((j) => j.status !== "failed").length <= 0) {
         toast("오늘은 여기까지 추가할 수 있어요. 내일 또 넣어주세요", "info");
         return;
       }
       try {
-        const page = await fetchProductPage(input);
-        enqueue([page.uri], page.title);
+        const page = await fetchProductPage(url);
+        enqueue([page.uri], page.title ?? (rest || undefined));
       } catch (e) {
-        toastError(messageOf(e));
+        // 사진을 막아 둔 쇼핑몰: 이름은 살려서 앨범에서 사진만 고르게
+        toast(messageOf(e), "info");
+        pick(false, rest || undefined);
       }
     });
 
