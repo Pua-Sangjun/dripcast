@@ -1,4 +1,5 @@
 // 마이페이지: 계정 정보·닉네임·작은 기록·회원 탈퇴
+import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
 import { AppError, toAppError } from "./errors";
@@ -9,6 +10,18 @@ export type Account = {
   nickname: string | null; // 앱에서 바꾼 닉네임 > 소셜 계정 이름
   avatarUrl: string | null;
 };
+
+// 슈퍼어드민(만든 사람 계정)에게만 개발용 메뉴를 보여줌. 기기 안에서만 도는 미리보기·시험이라 앱에서 가려도 충분
+// shortcut: 계정 id를 코드에 박아 둠, 관리자가 늘거나 서버 권한이 필요해지면 profiles에 역할 칸을 둘 것
+const ADMIN_IDS = ["9673ab74-d66a-4b77-bfe4-c166d6ca75e9"];
+
+export function useIsAdmin() {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setAdmin(ADMIN_IDS.includes(data.session?.user.id ?? "")));
+  }, []);
+  return admin;
+}
 
 export type Stats = { items: number; wornDaysThisMonth: number };
 
@@ -25,7 +38,8 @@ export async function loadAccount(): Promise<Account> {
     provider: (identity?.provider as Provider | undefined) ?? null,
     // Apple은 identity_data에 이름이 없어서, 처음 로그인할 때 받아 user_metadata에 넣어 둔 이름까지 봄
     nickname: profile?.nickname ?? d.name ?? d.full_name ?? d.preferred_username ?? user.user_metadata?.full_name ?? null,
-    avatarUrl: d.avatar_url ?? d.picture ?? null,
+    // 카카오는 프로필 사진을 http로 줘서 iOS가 막음(빈 동그라미) → 같은 주소의 https로
+    avatarUrl: (d.avatar_url ?? d.picture)?.replace(/^http:\/\//, "https://") ?? null,
   };
 }
 

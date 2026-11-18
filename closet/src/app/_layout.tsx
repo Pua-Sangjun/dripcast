@@ -102,6 +102,7 @@ export default function RootLayout() {
         }}
       >
         <Tabs.Screen name="index" options={{ href: null }} />
+        <Tabs.Screen name="settings" options={{ href: null }} />
         <Tabs.Screen
           name="today"
           options={{

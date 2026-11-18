@@ -20,6 +20,7 @@ import { Wardrobe } from "../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
 import { SEASON_THEME, inSeason, seasonOf, type Season } from "../lib/season";
 import { loadTodayWeather } from "../lib/recommend";
+import { useIsAdmin } from "../lib/account";
 import { color, font, radius, space } from "../ui/theme";
 
 const MAX_PICK = 10;
@@ -176,7 +177,8 @@ export default function ClosetScreen() {
   useFocusEffect(useCallback(() => {
     loadTodayWeather().then((w) => setTemp(w ?? undefined)).catch(() => {});
   }, []));
-  // 개발 빌드에서만: 계절 아이콘을 누르면 봄 → 여름 → 가을 → 겨울 → 자동(오늘 계절)으로 미리보기
+  // 슈퍼어드민만: 계절 아이콘을 누르면 봄 → 여름 → 가을 → 겨울 → 자동(오늘 계절)으로 미리보기
+  const isAdmin = useIsAdmin();
   const [previewSeason, setPreviewSeason] = useState<Season | null>(null);
   const nextPreview = () => {
     const order: (Season | null)[] = ["spring", "summer", "autumn", "winter", null];
@@ -198,7 +200,7 @@ export default function ClosetScreen() {
             <Pressable onPress={addByText} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
               <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
             </Pressable>
-            <Pressable onPress={nextPreview} disabled={!__DEV__} hitSlop={8} accessibilityLabel={`${theme.label} 옷장`}>
+            <Pressable onPress={nextPreview} disabled={!isAdmin} hitSlop={8} accessibilityLabel={`${theme.label} 옷장`}>
               <SymbolView name={theme.symbol} tintColor={theme.accent} size={26} />
             </Pressable>
           </View>

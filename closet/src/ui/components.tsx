@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { haptic } from "../lib/haptics";
@@ -48,11 +49,16 @@ export function BottomCTA({ children }: { children: ReactNode }) {
 }
 
 /** 큰 왼쪽 정렬 타이틀 (네이티브 헤더 대신) */
-export function ScreenTitle({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
+export function ScreenTitle({ title, subtitle, right, onBack }: { title: string; subtitle?: string; right?: ReactNode; onBack?: () => void }) {
   const { top } = useSafeAreaInsets();
   return (
     <View style={{ paddingTop: top + space.lg, paddingHorizontal: space.xl, paddingBottom: space.lg, flexDirection: "row", alignItems: "flex-end" }}>
       <View style={{ flex: 1, gap: space.xs }}>
+        {onBack && (
+          <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="뒤로" style={{ alignSelf: "flex-start", marginLeft: -4 }}>
+            <SymbolView name="chevron.left" tintColor={color.text} size={22} />
+          </Pressable>
+        )}
         {!!subtitle && <Text style={font.caption}>{subtitle}</Text>}
         <Text style={font.title}>{title}</Text>
       </View>
