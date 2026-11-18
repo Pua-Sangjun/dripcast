@@ -10,7 +10,13 @@
     "ios": {
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.dripcast.ios",
-      "appleTeamId": "KAJZDSPY9M"
+      "appleTeamId": "KAJZDSPY9M",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDisplayName": "Dripcast"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +27,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -46,13 +52,18 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "현재 위치의 날씨에 맞춰 옷차림을 추천하려고 위치 정보가 필요해요."
+          "locationWhenInUsePermission": "현재 위치의 날씨에 맞춰 옷차림을 추천하려고 위치 정보가 필요해요.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false
         }
       ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "오늘 일정(면접, 운동 등)에 맞춰 옷차림을 추천하려고 캘린더 접근이 필요해요."
+          "calendarPermission": "오늘 일정(면접, 운동 등)에 맞춰 옷차림을 추천하려고 캘린더 접근이 필요해요.",
+          "remindersPermission": false
         }
       ],
       "expo-image",
