@@ -7,7 +7,7 @@ import { SymbolView } from "expo-symbols";
 import { closeDialog, dismissToast, useFeedback, type Dialog, type Toast } from "../lib/feedback";
 import { haptic } from "../lib/haptics";
 import { BottomSheet } from "./BottomSheet";
-import { Button } from "./components";
+import { Button, Glass } from "./components";
 import { color, font, radius, space } from "./theme";
 
 const TAB_BAR = 84; // 탭바 위로 띄우기
@@ -48,8 +48,11 @@ function ToastView({ toast }: { toast: Toast }) {
       accessibilityRole="alert"
       style={[s.toast, { bottom: bottom + TAB_BAR, opacity: t, transform: [{ translateY }] }]}
     >
-      <SymbolView name={icon} tintColor={iconColor} size={18} />
-      <Text style={s.toastText} numberOfLines={2}>{toast.message}</Text>
+      {/* 탭 바와 같은 리퀴드 글래스, 글자가 잘 읽히게 어둡게 물들임 */}
+      <Glass style={s.toastBody} tint="rgba(24,24,27,0.55)" fallback="rgba(24,24,27,0.94)">
+        <SymbolView name={icon} tintColor={iconColor} size={18} />
+        <Text style={s.toastText} numberOfLines={2}>{toast.message}</Text>
+      </Glass>
     </Animated.View>
   );
 }
@@ -111,11 +114,10 @@ function DialogSheet({ dialog }: { dialog: Dialog | null }) {
 }
 
 const s = StyleSheet.create({
-  toast: {
-    position: "absolute", left: space.xl, right: space.xl,
+  toast: { position: "absolute", left: space.xl, right: space.xl },
+  toastBody: {
     flexDirection: "row", alignItems: "center", gap: space.sm,
-    paddingVertical: 14, paddingHorizontal: space.lg, borderRadius: radius.md,
-    backgroundColor: "rgba(24,24,27,0.94)",
+    paddingVertical: 14, paddingHorizontal: space.lg, borderRadius: radius.lg,
   },
   toastText: { flex: 1, color: "#FFFFFF", fontSize: 15, fontWeight: "600", letterSpacing: -0.2 },
 

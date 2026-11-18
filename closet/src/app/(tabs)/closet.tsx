@@ -7,21 +7,21 @@ import { SymbolView } from "expo-symbols";
 import {
   backfillCutouts, deleteItem, fetchCloset, fullImage, remainingToday, shownPath, updateItem,
   type ClosetItem, type ItemEdit,
-} from "../lib/closet";
-import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../lib/uploadQueue";
-import { NAME_MAX, fetchProductPage, productName, productPage } from "../lib/registerGarment";
-import { messageOf } from "../lib/errors";
-import { confirm, toast, toastError } from "../lib/feedback";
-import { haptic } from "../lib/haptics";
-import { askPickPermission } from "../lib/permissions";
-import { ItemFacts, hasWarmth } from "../ui/ItemFacts";
-import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../ui/components";
-import { Wardrobe } from "../ui/Wardrobe";
-import { SeasonalPile, type Viewport } from "../ui/SeasonalDrift";
-import { SEASON_THEME, inSeason, seasonOf, type Season } from "../lib/season";
-import { loadTodayWeather } from "../lib/recommend";
-import { useIsAdmin } from "../lib/account";
-import { color, font, radius, space } from "../ui/theme";
+} from "../../lib/closet";
+import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../../lib/uploadQueue";
+import { NAME_MAX, fetchProductPage, productName, productPage } from "../../lib/registerGarment";
+import { messageOf } from "../../lib/errors";
+import { confirm, toast, toastError } from "../../lib/feedback";
+import { haptic } from "../../lib/haptics";
+import { askPickPermission } from "../../lib/permissions";
+import { ItemFacts, hasWarmth } from "../../ui/ItemFacts";
+import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../../ui/components";
+import { Wardrobe } from "../../ui/Wardrobe";
+import { SeasonalPile, type Viewport } from "../../ui/SeasonalDrift";
+import { SEASON_THEME, inSeason, seasonOf, type Season } from "../../lib/season";
+import { loadTodayWeather } from "../../lib/recommend";
+import { useIsAdmin } from "../../lib/account";
+import { color, font, radius, space } from "../../ui/theme";
 
 const MAX_PICK = 10;
 
@@ -241,7 +241,7 @@ export default function ClosetScreen() {
         {!!items?.length && <SeasonalPile season={season} active={focused} burstKey={burstKey} viewport={viewport} />}
       </ScrollView>
 
-      <BottomCTA>
+      <BottomCTA overTabBar>
         <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
         <Button label="촬영하기" onPress={() => pick(true)} />
       </BottomCTA>

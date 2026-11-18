@@ -4,17 +4,17 @@ import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import * as WebBrowser from "expo-web-browser";
-import { dressOutfit, fetchRecommendation, loadMorningRec, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../lib/recommend";
-import { codeOf, messageOf, type AppErrorCode } from "../lib/errors";
-import { shownPath } from "../lib/closet";
-import { toast, toastError } from "../lib/feedback";
-import { haptic } from "../lib/haptics";
-import { silhouetteImage, useProfile } from "../lib/profile";
-import { DressedLook } from "../ui/DressedLook";
-import { BottomSheet } from "../ui/BottomSheet";
-import { ProfileSetup } from "../ui/ProfileSetup";
-import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../ui/components";
-import { color, font, radius, space } from "../ui/theme";
+import { dressOutfit, fetchRecommendation, loadMorningRec, loadTodayRec, markWorn, saveTodayRec, type Recommendation } from "../../lib/recommend";
+import { codeOf, messageOf, type AppErrorCode } from "../../lib/errors";
+import { shownPath } from "../../lib/closet";
+import { toast, toastError } from "../../lib/feedback";
+import { haptic } from "../../lib/haptics";
+import { silhouetteImage, useProfile } from "../../lib/profile";
+import { DressedLook } from "../../ui/DressedLook";
+import { BottomSheet } from "../../ui/BottomSheet";
+import { ProfileSetup } from "../../ui/ProfileSetup";
+import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../../ui/components";
+import { color, font, radius, space } from "../../ui/theme";
 
 const LABEL: Record<string, string> = { outer: "아우터", top: "상의", bottom: "하의", shoes: "신발" };
 const ORDER = ["outer", "top", "bottom", "shoes"];
@@ -176,7 +176,7 @@ export default function TodayScreen() {
             {busy !== "next" && !!rec.buy?.length && <BuyCard buy={rec.buy} />}
           </ScrollView>
 
-          <BottomCTA>
+          <BottomCTA overTabBar>
             <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
             <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
           </BottomCTA>

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppState, StyleSheet, View } from "react-native";
-import { Tabs } from "expo-router/tabs";
-import { SymbolView } from "expo-symbols";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { LoginScreen } from "../ui/Login";
@@ -91,47 +89,12 @@ export default function RootLayout() {
     if (profile === null) return <ProfileSetup onDone={() => {}} />;
 
     return (
-      <Tabs
-        key={userId} // 계정이 바뀌면 탭 화면 상태(오늘의 추천·옷장)를 새로 시작
-        screenOptions={{
-          headerShown: false, // 화면마다 큰 타이틀을 직접 그림
-          tabBarActiveTintColor: color.text,
-          tabBarInactiveTintColor: color.grey500,
-          tabBarStyle: { borderTopColor: color.grey100, backgroundColor: color.bg },
-          tabBarLabelStyle: { fontSize: 11, fontWeight: "600" },
-        }}
-      >
-        <Tabs.Screen name="index" options={{ href: null }} />
-        <Tabs.Screen name="settings" options={{ href: null }} />
-        <Tabs.Screen
-          name="today"
-          options={{
-            title: "오늘의 추천",
-            tabBarIcon: ({ color, size }) => <SymbolView name="tshirt" tintColor={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="closet"
-          options={{
-            title: "옷장",
-            tabBarIcon: ({ color, size }) => <SymbolView name="cabinet" tintColor={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="history"
-          options={{
-            title: "기록",
-            tabBarIcon: ({ color, size }) => <SymbolView name="calendar" tintColor={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="my"
-          options={{
-            title: "마이페이지",
-            tabBarIcon: ({ color, size }) => <SymbolView name="person" tintColor={color} size={size} />,
-          }}
-        />
-      </Tabs>
+      // 탭들 위에 설정이 쌓이는 구조 (탭 안의 숨은 화면으로 두면 이동이 첫 화면으로 떨어짐)
+      <Stack key={userId} screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" />
+      </Stack>
     );
   }
 }

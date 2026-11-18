@@ -1,4 +1,4 @@
-// 설정: 앱 설정(알림)·약관·계정. 마이페이지 오른쪽 위 톱니바퀴로 들어옴 (탭에는 안 보임)
+// 설정: 앱 설정(알림)·약관·계정. 마이페이지 오른쪽 위 톱니바퀴로 들어옴 (탭들 위에 쌓임, 밀어서 뒤로)
 import { useCallback, useEffect, useState } from "react";
 import { Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
@@ -99,8 +99,7 @@ export default function SettingsScreen() {
 
   return (
     <View style={s.screen}>
-      {/* 탭 안의 숨은 화면이라 뒤로 가기는 마이페이지로 직접 */}
-      <ScreenTitle title="설정" onBack={() => router.navigate("/my")} />
+      <ScreenTitle title="설정" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={s.content}>
         <Section title="알림">
           <ToggleRow label="아침 알림" value={alarmOn} onChange={toggleAlarm} />

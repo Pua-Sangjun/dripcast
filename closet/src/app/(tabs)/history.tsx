@@ -4,12 +4,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { loadMonth, loadSimilar, type DayLook } from "../lib/history";
-import { fetchItems, type ClosetItem } from "../lib/closet";
-import { loadTodayWeather } from "../lib/recommend";
-import { BottomSheet } from "../ui/BottomSheet";
-import { ScreenTitle, Skeleton } from "../ui/components";
-import { color, font, radius, space } from "../ui/theme";
+import { loadMonth, loadSimilar, type DayLook } from "../../lib/history";
+import { fetchItems, type ClosetItem } from "../../lib/closet";
+import { loadTodayWeather } from "../../lib/recommend";
+import { BottomSheet } from "../../ui/BottomSheet";
+import { Glass, ScreenTitle, Skeleton } from "../../ui/components";
+import { color, font, radius, space } from "../../ui/theme";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const dateLabel = (date: string) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`;
@@ -48,7 +48,7 @@ export default function HistoryScreen() {
       <ScreenTitle
         title="기록"
         right={
-          <View style={s.monthNav}>
+          <Glass style={s.monthNav}>
             <Pressable onPress={() => move(-1)} hitSlop={10} accessibilityRole="button" accessibilityLabel="이전 달">
               <SymbolView name="chevron.left" tintColor={color.text} size={18} />
             </Pressable>
@@ -56,10 +56,10 @@ export default function HistoryScreen() {
             <Pressable onPress={() => move(1)} disabled={isThisMonth} hitSlop={10} accessibilityRole="button" accessibilityLabel="다음 달">
               <SymbolView name="chevron.right" tintColor={isThisMonth ? color.grey200 : color.text} size={18} />
             </Pressable>
-          </View>
+          </Glass>
         }
       />
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView contentContainerStyle={s.content} contentInsetAdjustmentBehavior="automatic">
         <View style={s.grid}>
           {WEEK.map((w) => <Text key={w} style={[font.caption, s.week]}>{w}</Text>)}
           {cells.map((d, n) => {
@@ -184,7 +184,7 @@ const CELL_H = 52;
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.lg, paddingBottom: space.xxl, gap: space.lg },
-  monthNav: { flexDirection: "row", alignItems: "center", gap: space.md, paddingBottom: 4 },
+  monthNav: { flexDirection: "row", alignItems: "center", gap: space.md, height: 40, paddingHorizontal: space.md, borderRadius: 20 },
   grid: { flexDirection: "row", flexWrap: "wrap" },
   week: { width: `${100 / 7}%`, textAlign: "center", paddingBottom: space.sm },
   cell: { width: `${100 / 7}%`, padding: 2 },

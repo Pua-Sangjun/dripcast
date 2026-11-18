@@ -3,16 +3,16 @@ import { Image as RNImage, Pressable, RefreshControl, ScrollView, StyleSheet, Te
 import { Image } from "expo-image";
 import { router, useFocusEffect } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { loadAccount, loadStats, updateNickname, type Account, type Stats } from "../lib/account";
-import { messageOf } from "../lib/errors";
-import { prompt, toast, toastError } from "../lib/feedback";
-import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../lib/profile";
-import { BottomSheet } from "../ui/BottomSheet";
-import { ProfileSetup } from "../ui/ProfileSetup";
-import { RoutineSheet } from "../ui/RoutineSheet";
-import { Row, Section } from "../ui/ListRows";
-import { ScreenTitle, Skeleton } from "../ui/components";
-import { color, font, radius, space } from "../ui/theme";
+import { loadAccount, loadStats, updateNickname, type Account, type Stats } from "../../lib/account";
+import { messageOf } from "../../lib/errors";
+import { prompt, toast, toastError } from "../../lib/feedback";
+import { FITS, MOODS, SILHOUETTES, daysLabel, saveStyle, silhouetteImage, suggestStyle, useProfile } from "../../lib/profile";
+import { BottomSheet } from "../../ui/BottomSheet";
+import { ProfileSetup } from "../../ui/ProfileSetup";
+import { RoutineSheet } from "../../ui/RoutineSheet";
+import { Row, Section } from "../../ui/ListRows";
+import { GlassIconButton, ScreenTitle, Skeleton } from "../../ui/components";
+import { color, font, radius, space } from "../../ui/theme";
 
 const PROVIDER_NAME = { kakao: "카카오", google: "Google", apple: "Apple" } as const;
 
@@ -100,13 +100,12 @@ export default function MyScreen() {
       <ScreenTitle
         title="마이페이지"
         right={
-          <Pressable onPress={() => router.navigate("/settings")} hitSlop={12} accessibilityRole="button" accessibilityLabel="설정">
-            <SymbolView name="gearshape" tintColor={color.text} size={24} />
-          </Pressable>
+          <GlassIconButton symbol="gearshape" label="설정" onPress={() => router.push("/settings")} />
         }
       />
       <ScrollView
         contentContainerStyle={s.content}
+        contentInsetAdjustmentBehavior="automatic" // 떠 있는 탭 바 아래로도 끝까지 보이게
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
       >
         {/* 프로필: 상자 없이 바탕 위에. 닉네임은 여기를 눌러 바꿈 */}

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
 
@@ -43,9 +44,34 @@ export function Button(p: {
   );
 }
 
-/** 화면 하단 고정 버튼 영역 (탭바 위) */
-export function BottomCTA({ children }: { children: ReactNode }) {
-  return <View style={s.cta}>{children}</View>;
+/**
+ * 화면 하단 고정 버튼 영역. overTabBar = 탭 화면: 리퀴드 글래스 탭 바가 화면 위에 떠 있어서,
+ * iOS가 알려주는 아래쪽 안전 영역(탭 바 높이 포함)만큼 올려야 버튼이 안 가려짐 (시트 안에서는 시트가 처리)
+ */
+export function BottomCTA({ children, overTabBar }: { children: ReactNode; overTabBar?: boolean }) {
+  return overTabBar
+    ? <SafeAreaView edges={["bottom"]} style={s.cta}>{children}</SafeAreaView>
+    : <View style={s.cta}>{children}</View>;
+}
+
+const GLASS = isLiquidGlassAvailable(); // iOS 26 이상
+
+/** 화면 위에 떠 있는 작은 요소의 리퀴드 글래스 바탕. iOS 26 전에는 fallback 색 */
+export function Glass({ style, tint, fallback = color.grey50, children }: { style?: ViewStyle; tint?: string; fallback?: string; children: ReactNode }) {
+  return GLASS
+    ? <GlassView style={style} tintColor={tint} isInteractive>{children}</GlassView>
+    : <View style={[style, { backgroundColor: fallback }]}>{children}</View>;
+}
+
+/** 동그란 글래스 아이콘 버튼 (뒤로·설정) */
+export function GlassIconButton({ symbol, label, onPress }: { symbol: string; label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
+      <Glass style={s.glassIcon}>
+        <SymbolView name={symbol as never} tintColor={color.text} size={18} weight="semibold" />
+      </Glass>
+    </Pressable>
+  );
 }
 
 /** 큰 왼쪽 정렬 타이틀 (네이티브 헤더 대신) */
@@ -55,9 +81,9 @@ export function ScreenTitle({ title, subtitle, right, onBack }: { title: string;
     <View style={{ paddingTop: top + space.lg, paddingHorizontal: space.xl, paddingBottom: space.lg, flexDirection: "row", alignItems: "flex-end" }}>
       <View style={{ flex: 1, gap: space.xs }}>
         {onBack && (
-          <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel="뒤로" style={{ alignSelf: "flex-start", marginLeft: -4 }}>
-            <SymbolView name="chevron.left" tintColor={color.text} size={22} />
-          </Pressable>
+          <View style={{ alignSelf: "flex-start", marginBottom: space.sm }}>
+            <GlassIconButton symbol="chevron.left" label="뒤로" onPress={onBack} />
+          </View>
         )}
         {!!subtitle && <Text style={font.caption}>{subtitle}</Text>}
         <Text style={font.title}>{title}</Text>
@@ -145,6 +171,7 @@ const s = StyleSheet.create({
   btnPrimary: { backgroundColor: color.primary },
   btnSecondary: { backgroundColor: color.grey100 },
   btnDanger: { backgroundColor: color.danger },
+  glassIcon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   cta: { flexDirection: "row", gap: space.sm, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, backgroundColor: color.bg },
   notice: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm, paddingHorizontal: space.xxl },
   chip: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey50 },
