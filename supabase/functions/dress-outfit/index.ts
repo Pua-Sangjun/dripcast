@@ -4,7 +4,7 @@
 // 시크릿: GEMINI_API_KEY, (선택) DRESS_MODEL, DAILY_DRESS_LIMIT
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { envLimit } from "../_shared/quota.ts";
+import { checkAiQuota, envLimit } from "../_shared/quota.ts";
 import { logUsage } from "../_shared/usage.ts";
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
@@ -101,6 +101,8 @@ Deno.serve(async (req) => {
     if ((count ?? 0) >= DAILY_LIMIT) {
       return json({ error: "daily_limit", message: `입혀보기는 하루 ${DAILY_LIMIT}번까지예요. 내일 또 입혀볼게요` }, 429);
     }
+    const aiLimited = await checkAiQuota(admin, user.id);
+    if (aiLimited) return aiLimited;
 
     // 3) 실루엣 + 옷 사진(배경 지운 컷 우선) 준비
     const { data: rows } = await admin.from("items")

@@ -7,7 +7,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { fetchTodayWeather, type TodayWeather } from "../_shared/kma.ts";
-import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
+import { checkAiQuota, checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { encodeBase64 } from "../_shared/base64.ts";
 import { logUsage } from "../_shared/usage.ts";
 
@@ -417,7 +417,7 @@ Deno.serve(async (req) => {
     if (!user) return json({ error: "unauthorized" }, 401);
 
     // 내 스타일 미리 채우기: 추천과 같은 옷 사진·모델을 써서 이 함수에 같이 둠 (추천 횟수 한도에는 안 셈)
-    if (body.inferStyle) return json({ style: await inferStyle(user.id) });
+    if (body.inferStyle) return (await checkAiQuota(admin, user.id)) ?? json({ style: await inferStyle(user.id) });
     const { lat, lon, events = [], previousItemIds = [] } = body;
     if (typeof lat !== "number" || typeof lon !== "number") return json({ error: "lat/lon required" }, 400);
 
@@ -443,7 +443,7 @@ Deno.serve(async (req) => {
 
     // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "outfits", user.id, DAILY_LIMIT,
-      `추천은 하루 ${DAILY_LIMIT}번까지 받을 수 있어요. 내일 다시 시도해주세요.`);
+      `추천은 하루 ${DAILY_LIMIT}번까지 받을 수 있어요. 내일 다시 시도해주세요.`) ?? await checkAiQuota(admin, user.id);
     if (limited) return limited;
 
     const weather = await weatherP;

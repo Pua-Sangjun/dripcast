@@ -3,7 +3,7 @@
 // 시크릿: supabase secrets set GEMINI_API_KEY=...
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { checkDailyQuota, envLimit } from "../_shared/quota.ts";
+import { checkAiQuota, checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { decodeBase64, encodeBase64 } from "../_shared/base64.ts";
 import { logUsage } from "../_shared/usage.ts";
 
@@ -246,6 +246,8 @@ Deno.serve(async (req) => {
       const cutout = mine(cutoutPath);
       const { data: item } = await admin.from("items").select("original_path, cutout_path, tags").eq("id", itemId).eq("user_id", user.id).maybeSingle();
       if (!cutout || !item) return json({ error: "invalid item" }, 400);
+      const aiLimited = await checkAiQuota(admin, user.id); // 검증이 이미지 생성까지 이어질 수 있어서
+      if (aiLimited) return aiLimited;
       const { data: file, error: dlErr } = await admin.storage.from("garments").download(item.original_path);
       if (dlErr || !file) throw dlErr ?? new Error("download failed");
       EdgeRuntime.waitUntil(verifyCutout({
@@ -264,7 +266,7 @@ Deno.serve(async (req) => {
 
     // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "items", user.id, DAILY_LIMIT,
-      `옷 등록은 하루 ${DAILY_LIMIT}벌까지 가능해요. 내일 다시 시도해주세요.`);
+      `옷 등록은 하루 ${DAILY_LIMIT}벌까지 가능해요. 내일 다시 시도해주세요.`) ?? await checkAiQuota(admin, user.id);
     if (limited) {
       await removeWithThumbs([originalPath, ...[cutout, alt].filter((p): p is string => !!p)]); // 앱이 먼저 올린 사진 정리
       return limited;

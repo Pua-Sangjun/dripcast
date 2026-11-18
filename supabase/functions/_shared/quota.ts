@@ -12,7 +12,7 @@ function kstMidnightIso() {
 /** 오늘 table에 쌓인 내 행 수가 limit 이상이면 429 응답, 아니면 null */
 export async function checkDailyQuota(
   admin: SupabaseClient,
-  table: "items" | "outfits",
+  table: "items" | "outfits" | "ai_usage",
   userId: string,
   limit: number,
   message: string,
@@ -34,3 +34,9 @@ export const envLimit = (name: string, fallback: number) => {
   const n = Number(Deno.env.get(name));
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
+
+// 기능별 한도와 별개로 사용자당 하루 Gemini 호출 상한 (옷을 지웠다 다시 등록·다시 검증·스타일 정리처럼 기능별 한도를 피해 가는 길까지 막음)
+// 옷 50벌 등록(벌당 2~3회) + 추천 30번이 들어가는 크기
+const AI_DAILY_LIMIT = envLimit("DAILY_AI_LIMIT", 300);
+export const checkAiQuota = (admin: SupabaseClient, userId: string) =>
+  checkDailyQuota(admin, "ai_usage", userId, AI_DAILY_LIMIT, "오늘은 AI를 많이 썼어요. 내일 다시 시도해주세요.");
