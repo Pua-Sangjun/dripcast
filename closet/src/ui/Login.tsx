@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { APPLE_LOGIN_ENABLED, signInWith, type Provider } from "../lib/auth";
 import { messageOf } from "../lib/errors";
+import { openPrivacy, openTerms } from "../lib/policies";
 import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
 
@@ -91,6 +92,10 @@ export function LoginScreen() {
 
       <View style={s.actions}>
         <SocialButtons />
+        <Text style={s.legal}>
+          시작하면 <Text style={s.legalLink} onPress={openTerms} accessibilityRole="link">이용약관</Text>과{" "}
+          <Text style={s.legalLink} onPress={openPrivacy} accessibilityRole="link">개인정보처리방침</Text>에 동의하게 돼요
+        </Text>
       </View>
     </View>
   );
@@ -174,6 +179,8 @@ const s = StyleSheet.create({
   subtitle: { fontSize: 17, lineHeight: 25, letterSpacing: -0.3, color: color.grey600 },
 
   actions: { gap: space.md },
+  legal: { ...font.caption, color: color.grey500, textAlign: "center" },
+  legalLink: { textDecorationLine: "underline" },
   btn: {
     height: 54, borderRadius: radius.md, borderWidth: 1,
     flexDirection: "row", alignItems: "center", justifyContent: "center",
