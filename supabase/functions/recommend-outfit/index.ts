@@ -34,14 +34,15 @@ type Item = {
 type Range = [number, number];
 
 function warmthRules(w: TodayWeather) {
-  const avg = (w.min + w.max) / 2;
-  const gap = w.max - w.min;
+  const min = w.feels;
+  const avg = (min + w.max) / 2;
+  const gap = w.max - min;
 
   const top: Range = w.max >= 26 ? [1, 1] : w.max >= 21 ? [1, 2] : w.max >= 15 ? [2, 3] : w.max >= 9 ? [3, 4] : [3, 5];
   const bottom: Range = avg >= 23 ? [1, 2] : avg >= 12 ? [2, 3] : [3, 5];
 
-  const needOuter = w.min <= 17 || gap >= 8;
-  const outer: Range = w.min >= 15 ? [1, 2] : w.min >= 10 ? [2, 3] : w.min >= 5 ? [3, 4] : [4, 5];
+  const needOuter = min <= 17 || gap >= 8;
+  const outer: Range = min >= 15 ? [1, 2] : min >= 10 ? [2, 3] : min >= 5 ? [3, 4] : [4, 5];
 
   return { top, bottom, outer, needOuter, gap };
 }
@@ -210,7 +211,7 @@ async function pickV2(input: Parameters<typeof pickWithLLM>[0]) {
     `너는 패션 감각이 좋은 ${who ? who + " " : ""}스타일리스트야. 이 사람의 옷장 사진을 보고, 오늘 실제로 입고 나갔을 때 "오늘 옷 예쁘다/멋있다" 소리를 들을 코디를 골라.`,
     "무난하고 안전한 조합은 실패야. 매일 입는 평범한 사람이 따라 입을 수 있는 현실적인 코디이면서, 한 끗 차이로 멋이 나야 해.",
     ...profileLines(input.profile, input.learnedFit),
-    `날씨: 최저 ${input.weather.min}도, 최고 ${input.weather.max}도, 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보" : ""}. 계절감이 맞아야 해 (추운 날 가을용 얇은 아우터는 안 됨).`,
+    `날씨: 최저 ${input.weather.min}도${input.weather.feels < input.weather.min ? `(바람 때문에 체감 ${input.weather.feels}도)` : ""}, 최고 ${input.weather.max}도, 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보" : ""}. 계절감이 맞아야 해 (추운 날 가을용 얇은 아우터는 안 됨).`,
     `일정: ${input.events.length ? input.events.join(", ") : "특별한 일정 없음"} (${input.formalityLabel})`,
     input.needOuter ? "아침이 쌀쌀해서 아우터는 꼭 넣어." : "",
     "먼저 분위기가 서로 다른 코디 3개를 만들고(proposals), 그중 가장 멋있어 보이는 하나를 best로 골라.",
@@ -331,7 +332,7 @@ async function pickWithLLM(input: {
   const prompt = [
     `너는 ${who ? who + " " : ""}데일리룩 스타일리스트야. 아래 후보 옷들 중에서 오늘 입을 조합 하나를 골라.`,
     ...profileLines(input.profile, input.learnedFit),
-    `날씨: 최저 ${input.weather.min}도(보통 아침 6~9시), 최고 ${input.weather.max}도(보통 오후 2~3시), 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보 있음" : ""}`,
+    `날씨: 최저 ${input.weather.min}도${input.weather.feels < input.weather.min ? `(바람 때문에 체감 ${input.weather.feels}도)` : ""}(보통 아침 6~9시), 최고 ${input.weather.max}도(보통 오후 2~3시), 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보 있음" : ""}`,
     `일정: ${input.events.length ? input.events.join(", ") : "특별한 일정 없음"} (${input.formalityLabel})`,
     input.needOuter
       ? "아침저녁이 쌀쌀하거나 일교차가 커서 아우터는 반드시 골라. 낮에 벗어도 상의만으로 괜찮아야 해."

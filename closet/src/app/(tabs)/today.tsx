@@ -224,7 +224,8 @@ export default function TodayScreen() {
 const feel = (t: number) => (t <= 4 ? "추워요" : t <= 11 ? "쌀쌀해요" : t <= 16 ? "선선해요" : t <= 22 ? "포근해요" : t <= 27 ? "더워요" : "무더워요");
 
 function Situation({ rec }: { rec: Recommendation }) {
-  const { min, max, pop, rain } = rec.weather;
+  const { min, max, pop, rain, wind = 0, feels = min } = rec.weather;
+  const windy = wind >= 4 && feels < min;
   const schedules = rec.schedules ?? [];
   return (
     <View style={s.situation}>
@@ -233,9 +234,10 @@ function Situation({ rec }: { rec: Recommendation }) {
         <View style={s.tempDivider} />
         <Temp label="낮" value={max} />
       </View>
-      {(schedules.length > 0 || pop >= 30) && (
+      {(schedules.length > 0 || pop >= 30 || windy) && (
         <View style={s.chips}>
           {schedules.slice(0, 3).map((t) => <Chip key={t} label={t} />)}
+          {windy && <Chip label={`바람 · 체감 ${feels}°`} />}
           {rain ? <Chip label={`비 예보 ${pop}%`} /> : pop >= 30 && <Chip label={`강수 ${pop}%`} />}
         </View>
       )}

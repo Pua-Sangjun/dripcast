@@ -23,7 +23,7 @@ export type RecItem = {
 export type Recommendation = {
   outfit: { id: string; item_ids: string[]; reason: string };
   items: RecItem[];
-  weather: { min: number; max: number; pop: number; rain: boolean };
+  weather: { min: number; max: number; pop: number; rain: boolean; wind?: number; feels?: number };
   schedules?: string[];
   buy?: { category: "outer" | "top" | "bottom"; lack: "thin" | "thick" | "none"; name: string; why: string | null }[];
   tip: string;

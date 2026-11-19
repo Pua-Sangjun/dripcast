@@ -7,6 +7,8 @@ export type TodayWeather = {
   max: number;
   pop: number;
   rain: boolean;
+  wind: number;
+  feels: number;
 };
 
 export function toGrid(lat: number, lon: number) {
@@ -36,6 +38,14 @@ export function toGrid(lat: number, lon: number) {
     nx: Math.floor(ra * Math.sin(theta) + XO + 0.5),
     ny: Math.floor(ro - ra * Math.cos(theta) + YO + 0.5),
   };
+}
+
+// 체감온도는 10도 이하·풍속 4.8km/h 초과일 때만 정의됨
+function windChill(t: number, ms: number) {
+  const v = ms * 3.6;
+  if (t > 10 || v <= 4.8) return t;
+  const p = v ** 0.16;
+  return 13.12 + 0.6215 * t - 11.37 * p + 0.3965 * p * t;
 }
 
 function kstDate(offsetDays = 0) {
@@ -88,5 +98,8 @@ export async function fetchTodayWeather(lat: number, lon: number): Promise<Today
   const pop = Math.max(0, ...daytime("POP"));
   const rain = daytime("PTY").some((v) => v > 0);
 
-  return { min: Math.round(tmn), max: Math.round(tmx), pop, rain };
+  const wind = Math.max(0, ...daytime("WSD"));
+  const min = Math.round(tmn);
+
+  return { min, max: Math.round(tmx), pop, rain, wind, feels: Math.round(windChill(min, wind)) };
 }
