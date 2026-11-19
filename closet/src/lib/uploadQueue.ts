@@ -8,6 +8,7 @@ export type UploadJob = {
   key: string;
   uri: string;
   title?: string; // 링크·상품명으로 등록할 때 이름
+  fabric?: string; // 링크로 등록할 때 상품 페이지의 소재 혼용률 (두께 판단용)
   status: "queued" | "working" | "done" | "failed";
   name?: string;
   error?: string;
@@ -39,7 +40,7 @@ function pump() {
   const next = jobs.filter((j) => j.status === "queued").slice(0, CONCURRENCY - running);
   for (const job of next) {
     update(job.key, { status: "working", error: undefined });
-    registerGarment(job.uri, job.title)
+    registerGarment(job.uri, job.title, job.fabric)
       .then((r) => {
         batch.done++;
         update(job.key, { status: "done", name: r.item.tags.name_ko });
@@ -56,8 +57,8 @@ function pump() {
 }
 
 let seq = 0;
-export function enqueue(uris: string[], title?: string) {
-  jobs = [...jobs, ...uris.map((uri) => ({ key: `${Date.now()}-${seq++}`, uri, title, status: "queued" as const }))];
+export function enqueue(uris: string[], title?: string, fabric?: string) {
+  jobs = [...jobs, ...uris.map((uri) => ({ key: `${Date.now()}-${seq++}`, uri, title, fabric, status: "queued" as const }))];
   emit();
   pump();
 }

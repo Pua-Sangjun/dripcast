@@ -14,7 +14,7 @@ export type ClosetItem = {
   product_path: string | null;
   cutout_path: string | null;
   has_thumbs: boolean;
-  tags: { name_ko?: string; type?: string; cutout_check?: unknown }; // cutout_check: 서버 검증이 끝나면 생김
+  tags: { name_ko?: string; brand?: string | null; type?: string; hex?: string; cutout_check?: unknown }; // hex: 사진에서 잰 실제 색 // cutout_check: 서버 검증이 끝나면 생김
   /** 목록용(썸네일) 이미지 — 서명 URL은 매번 바뀌므로 캐시는 imageKey(저장 경로)로 */
   imageUrl: string | null;
   imageKey: string;
@@ -94,15 +94,27 @@ export async function deleteItem(item: ClosetItem) {
   await supabase.storage.from("garments").remove([...files, ...thumbs]); // 실패해도 옷장에서는 이미 빠짐
 }
 
-export type ItemEdit = Pick<ClosetItem, "category" | "warmth" | "formality"> & { name: string };
+// brand·fabric: 링크로 이름을 가져왔을 때만 (fabric = 상품 페이지 소재 혼용률 → 두께 다시 판단)
+export type ItemEdit = Pick<ClosetItem, "category" | "warmth" | "formality"> & { name: string; brand?: string | null; fabric?: string };
 
 /** 옷 정보 고치기 (AI가 잘못 알아본 경우) */
 export async function updateItem(item: ClosetItem, edit: ItemEdit): Promise<ClosetItem> {
   const name = edit.name.trim();
-  const tags = { ...item.tags, name_ko: name || item.tags.name_ko };
+  const tags = {
+    ...item.tags,
+    name_ko: name || item.tags.name_ko,
+    ...(edit.brand !== undefined && { brand: edit.brand }),
+    ...(edit.fabric && { fabric: edit.fabric }),
+  };
   const patch = { category: edit.category, warmth: edit.warmth, formality: edit.formality, tags };
   const { error } = await supabase.from("items").update(patch).eq("id", item.id);
   if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
+  // 링크로 소재를 알게 됐으면 그 옷 두께를 다시 판단 (사진만으론 린넨·면을 못 가림). 실패해도 저장은 됨
+  if (edit.fabric) {
+    const { data } = await supabase.functions.invoke<{ changed: { id: string; to: number; colorTo: string; hex: string | null }[] }>("register-garment", { body: { rewarm: true, itemId: item.id } });
+    const c = data?.changed.find((x) => x.id === item.id);
+    if (c) return { ...item, ...patch, warmth: c.to, color: c.colorTo, tags: { ...tags, ...(c.hex && { hex: c.hex }) } };
+  }
   return { ...item, ...patch };
 }
 

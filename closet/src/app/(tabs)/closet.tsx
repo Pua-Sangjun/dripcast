@@ -9,7 +9,7 @@ import {
   type ClosetItem, type ItemEdit,
 } from "../../lib/closet";
 import { clearDone, dismiss, enqueue, retry, useUploadJobs, type UploadJob } from "../../lib/uploadQueue";
-import { NAME_MAX, fetchProductPage, productName, productPage } from "../../lib/registerGarment";
+import { NAME_MAX, fetchProductPage, productPage, splitProductTitle } from "../../lib/registerGarment";
 import { messageOf } from "../../lib/errors";
 import { confirm, toast, toastError } from "../../lib/feedback";
 import { haptic } from "../../lib/haptics";
@@ -154,7 +154,7 @@ export default function ClosetScreen() {
       }
       try {
         const page = await fetchProductPage(url);
-        enqueue([page.uri], page.title ?? (rest || undefined));
+        enqueue([page.uri], page.title ?? (rest || undefined), page.fabric);
       } catch {
         // 사진을 막아 둔 쇼핑몰(네이버 스마트스토어 등): 이유를 먼저 보여주고, 이름은 살려서 앨범에서 사진만 고르게
         // (토스트 뒤에 바로 앨범을 열면 안내가 가려져서 왜 앨범이 떴는지 모름)
@@ -231,6 +231,16 @@ export default function ClosetScreen() {
         }
       />
 
+      {/* 안내 카드는 스크롤 밖 제목 아래에 고정: 목록 안에 두면 스크롤된 상태에선 카드가 화면 밖이라 전체가 덮여 먹통 */}
+      {(step === 1 || step === 2) && (
+        <View style={s.tour}>
+          <TourCard
+            step={step}
+            onNext={step === 2 ? () => { tourNext(); router.navigate("/today"); } : undefined}
+          />
+        </View>
+      )}
+
       <ScrollView
         contentContainerStyle={s.content}
         onScroll={(e) => { viewport.current.y = e.nativeEvent.contentOffset.y; }}
@@ -238,12 +248,6 @@ export default function ClosetScreen() {
         scrollEventThrottle={32}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
       >
-        {(step === 1 || step === 2) && (
-          <TourCard
-            step={step}
-            onNext={step === 2 ? () => { tourNext(); router.navigate("/today"); } : undefined}
-          />
-        )}
         {empty && (
           <Text style={[font.body, { color: color.grey600 }]}>
             {"아래 버튼으로 옷을 추가해보세요.\n바닥에 펼치거나 옷걸이에 걸어 찍으면 가장 잘 알아봐요"}
@@ -387,9 +391,10 @@ function ItemDetail(p: {
   const nameFromLink = async (url: string) => {
     setDraft((d) => d && { ...d, name: "" });
     setError(null);
-    const title = (await productPage(url))?.title;
-    if (title) setDraft((d) => d && { ...d, name: productName(title) });
-    else setError("링크에서 상품명을 찾지 못했어요. 직접 적어주세요");
+    const page = await productPage(url);
+    if (!page?.title) return setError("링크에서 상품명을 찾지 못했어요. 직접 적어주세요");
+    const { name, brand } = await splitProductTitle(page.title);
+    setDraft((d) => d && { ...d, name, brand: brand ?? d.brand, fabric: page.fabric ?? d.fabric });
   };
 
   // 썸네일을 먼저 보여주고, 원본 크기 이미지가 오면 교체
@@ -516,6 +521,7 @@ function ItemDetail(p: {
 }
 
 const s = StyleSheet.create({
+  tour: { paddingHorizontal: space.xl, paddingBottom: space.md },
   screen: { flex: 1, backgroundColor: color.bg },
   titleRight: { flexDirection: "row", alignItems: "center", gap: space.md },
   linkBtn: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.grey100 },

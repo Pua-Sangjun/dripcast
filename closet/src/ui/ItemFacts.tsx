@@ -21,28 +21,45 @@ const COLORS: [RegExp, string, string][] = [
   [/gr[ae]y|melange/, "그레이", "#9A9CA1"],
   [/beige|sand|oatmeal/, "베이지", "#D9C6A5"],
   [/camel|tan/, "카멜", "#B5874E"],
-  [/olive/, "올리브", "#5B5F3A"],
-  [/khaki/, "카키", "#8A8257"],
+  [/olive|khaki/, "카키", "#5B5F3A"], // 한국에서 "카키"는 국방색(올리브 그린). 영어 khaki(황갈색)도 AI가 섞어 써서 하나로
   [/brown|chocolate|mocha/, "브라운", "#6B4A32"],
   [/burgundy|wine|maroon/, "버건디", "#6E1F2E"],
   [/sky|light blue/, "스카이블루", "#9CC3E6"],
   [/denim/, "데님", "#3B5682"],
   [/teal|turquoise/, "틸", "#2F7F7F"],
   [/blue/, "블루", "#4A6FA5"],
-  [/green|mint/, "그린", "#3E7B50"],
+  [/mint/, "민트", "#A8D8C4"],
+  [/green/, "그린", "#3E7B50"],
   [/pink|rose/, "핑크", "#EBAFC0"],
   [/red/, "레드", "#C8323A"],
   [/yellow|lemon|citron/, "옐로", "#F2D249"],
   [/orange/, "오렌지", "#E8833A"],
   [/purple|lavender|violet/, "퍼플", "#8C6BB1"],
+  [/multi/, "멀티컬러", ""],
 ];
 
-export function colorOf(name: string): { label: string; hex: string | null } {
+// 밝기가 이름에 들어 있는 색은 "다크·라이트"를 붙이지 않음
+const FIXED_TONE = new Set(["아이보리", "크림", "화이트", "차콜", "블랙", "네이비", "스카이블루", "멀티컬러"]);
+
+/** sRGB "#rrggbb" → 사람 눈 기준 밝기 L* (0~100) */
+export function lightness(hex: string) {
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+}
+
+/**
+ * 색 이름 → 한국어 이름과 칩 점 색. measured(사진에서 잰 실제 색)가 있으면 점은 실제 색, 진하기는 그 색의 기준보다 얼마나 밝은지로
+ * shortcut: 기준과 밝기 차이 15 이상이면 다크·라이트, 사진 조명 탓에 자주 틀리면 기준값을 조정할 것
+ */
+export function colorOf(name: string, measured?: string): { label: string; hex: string | null } {
   const n = name.toLowerCase();
   const hit = COLORS.find(([re]) => re.test(n));
-  if (!hit) return { label: name, hex: null };
-  const tone = /dark|deep/.test(n) ? "다크 " : /light|pale/.test(n) && hit[1] !== "스카이블루" ? "라이트 " : "";
-  return { label: tone + hit[1], hex: hit[2] };
+  if (!hit) return { label: name, hex: measured ?? null };
+  const diff = measured ? lightness(measured) - lightness(hit[2]) : /dark|deep/.test(n) ? -99 : /light|pale/.test(n) ? 99 : 0;
+  const tone = FIXED_TONE.has(hit[1]) ? "" : diff <= -15 ? "다크 " : diff >= 15 ? "라이트 " : "";
+  return { label: tone + hit[1], hex: measured ?? (hit[2] || null) };
 }
 
 /** 두께는 옷(상의·하의·아우터)에만 의미가 있음. 신발·액세서리는 추천·계절 필터에서도 두께를 안 씀 */
@@ -50,11 +67,12 @@ export const hasWarmth = (c: ClosetItem["category"]) => c === "top" || c === "bo
 
 /** 옷 상세: 종류·색 / 입기 좋은 계절 / 두께·포멀함 눈금 */
 export function ItemFacts({ item, categoryLabel }: { item: ClosetItem; categoryLabel: string }) {
-  const c = colorOf(item.color);
+  const c = colorOf(item.color, item.tags.hex);
   const seasons = SEASONS.filter((s) => inSeason(item, s));
   return (
     <View style={{ gap: space.lg }}>
       <View style={s.row}>
+        {!!item.tags.brand && <Pill>{item.tags.brand}</Pill>}
         <Pill>{categoryLabel}</Pill>
         <Pill dot={c.hex}>{c.label}</Pill>
       </View>
