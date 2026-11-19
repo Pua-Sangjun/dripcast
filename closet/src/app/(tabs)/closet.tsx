@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Image as RNImage, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -69,6 +69,24 @@ export default function ClosetScreen() {
     if (doneCount === 0) return;
     reload().then(clearDone);
   }, [doneCount, reload]);
+
+  // 새 옷은 서버 검증(보통 4~5초)과, AI 상품컷으로 바뀐 옷의 기기 오리기까지 끝난 뒤에 건다: 그 전엔 모델 사진이 먼저 걸렸다 바뀌어 보임
+  const [givenUp, setGivenUp] = useState<Set<string>>(() => new Set());
+  const settling = useMemo(
+    () =>
+      new Set(
+        items
+          ?.filter((i) => freshIds.has(i.id) && !givenUp.has(i.id) && (!i.tags.cutout_check || (!!i.product_path && !i.cutout_path)))
+          .map((i) => i.id),
+      ),
+    [items, freshIds, givenUp],
+  );
+  const settlingKey = [...settling].join(",");
+  useEffect(() => {
+    if (!settlingKey) return;
+    const t = setTimeout(() => setGivenUp((prev) => new Set([...prev, ...settlingKey.split(",")])), 45000); // 검증이나 오리기가 실패해도 옷이 영영 안 걸리지 않게
+    return () => clearTimeout(t);
+  }, [settlingKey]);
 
   const verifying = !!items?.some((i) => freshIds.has(i.id) && !i.tags.cutout_check);
   const polls = useRef(0);
@@ -247,7 +265,7 @@ export default function ClosetScreen() {
             onChange={(v) => setAllSeasons(v === "all")}
           />
         )}
-        <Wardrobe items={shown} onPress={setSelected} freshIds={freshIds} theme={theme} />
+        <Wardrobe items={shown} onPress={setSelected} freshIds={freshIds} settlingIds={settling} theme={theme} />
         {!!items?.length && <SeasonalPile season={season} active={focused} burstKey={burstKey} viewport={viewport} />}
       </ScrollView>
 

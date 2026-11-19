@@ -18,24 +18,25 @@ type Props = {
   theme?: Theme;
   onPress: (item: ClosetItem) => void;
   freshIds?: Set<string>;
+  settlingIds?: Set<string>;
 };
 
-export function Wardrobe({ items, onPress, freshIds, theme }: Props) {
+export function Wardrobe({ items, onPress, freshIds, settlingIds, theme }: Props) {
   const by = (c: ClosetItem["category"]) => items?.filter((i) => i.category === c) ?? null;
   const accessories = by("accessory");
 
   return (
     <View style={s.wardrobe}>
-      <Rail label="아우터" items={by("outer")} onPress={onPress} freshIds={freshIds} theme={theme} />
-      <Rail label="상의" items={by("top")} onPress={onPress} freshIds={freshIds} theme={theme} />
-      <Shelf label="하의" items={by("bottom")} onPress={onPress} freshIds={freshIds} theme={theme} />
-      <Shelf label="신발" items={by("shoes")} onPress={onPress} freshIds={freshIds} theme={theme} small />
-      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} freshIds={freshIds} theme={theme} small />}
+      <Rail label="아우터" items={by("outer")} onPress={onPress} freshIds={freshIds} settlingIds={settlingIds} theme={theme} />
+      <Rail label="상의" items={by("top")} onPress={onPress} freshIds={freshIds} settlingIds={settlingIds} theme={theme} />
+      <Shelf label="하의" items={by("bottom")} onPress={onPress} freshIds={freshIds} settlingIds={settlingIds} theme={theme} />
+      <Shelf label="신발" items={by("shoes")} onPress={onPress} freshIds={freshIds} settlingIds={settlingIds} theme={theme} small />
+      {!!accessories?.length && <Shelf label="액세서리" items={accessories} onPress={onPress} freshIds={freshIds} settlingIds={settlingIds} theme={theme} small />}
     </View>
   );
 }
 
-function Rail({ label, items, onPress, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string>; theme?: Theme }) {
+function Rail({ label, items, onPress, freshIds, settlingIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string>; settlingIds?: Set<string>; theme?: Theme }) {
   return (
     <View style={s.block}>
       <SectionLabel label={label} count={items?.length} />
@@ -46,9 +47,12 @@ function Rail({ label, items, onPress, freshIds, theme }: { label: string; items
             horizontal
             data={items}
             keyExtractor={(i) => i.id}
-            renderItem={({ item, index }) => (
-              <Hanging index={index} item={item} fresh={freshIds?.has(item.id)} onPress={() => onPress(item)} />
-            )}
+            renderItem={({ item, index }) =>
+              settlingIds?.has(item.id) ? (
+                <Hanging key="wait" index={index} />
+              ) : (
+                <Hanging key="ready" index={index} item={item} fresh={freshIds?.has(item.id)} onPress={() => onPress(item)} />
+              )}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.row}
             initialNumToRender={5}
@@ -136,7 +140,7 @@ function EmptyRail() {
   );
 }
 
-function Shelf({ label, items, onPress, small, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string>; theme?: Theme }) {
+function Shelf({ label, items, onPress, small, freshIds, settlingIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string>; settlingIds?: Set<string>; theme?: Theme }) {
   const size = small ? ITEM_W * 0.75 : ITEM_W;
   return (
     <View style={s.block}>
@@ -147,13 +151,16 @@ function Shelf({ label, items, onPress, small, freshIds, theme }: { label: strin
             horizontal
             data={items}
             keyExtractor={(i) => i.id}
-            renderItem={({ item }) => (
-              <Pressable onPress={() => onPress(item)} accessibilityRole="button" accessibilityLabel={itemLabel(item)}>
-                <Pop fresh={freshIds?.has(item.id)}>
-                  <Garment item={item} height={size} width={size} />
-                </Pop>
-              </Pressable>
-            )}
+            renderItem={({ item }) =>
+              settlingIds?.has(item.id) ? (
+                <Skeleton style={{ width: size, height: size, borderRadius: radius.sm }} />
+              ) : (
+                <Pressable onPress={() => onPress(item)} accessibilityRole="button" accessibilityLabel={itemLabel(item)}>
+                  <Pop fresh={freshIds?.has(item.id)}>
+                    <Garment item={item} height={size} width={size} />
+                  </Pop>
+                </Pressable>
+              )}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.shelfRow}
             initialNumToRender={5}
