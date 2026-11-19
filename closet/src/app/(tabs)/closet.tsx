@@ -88,14 +88,14 @@ export default function ClosetScreen() {
     return () => clearTimeout(t);
   }, [settlingKey]);
 
-  const verifying = !!items?.some((i) => freshIds.has(i.id) && !i.tags.cutout_check);
+  const verifying = settling.size > 0;
   const polls = useRef(0);
   useEffect(() => {
     if (!verifying) {
       polls.current = 0;
       return;
     }
-    if (polls.current >= 10) return; // 검증이 실패해 결과가 안 오는 옷 때문에 계속 돌지 않게 (약 40초)
+    if (polls.current >= 10) return; // 검증이나 오리기가 끝나지 않는 옷 때문에 계속 돌지 않게 (약 40초)
     const t = setTimeout(() => {
       polls.current++;
       reload();
