@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AppState, StyleSheet, View } from "react-native";
+import { AppState, LogBox, StyleSheet, View } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import * as Notifications from "expo-notifications";
 import { Stack, router } from "expo-router";
@@ -15,6 +15,9 @@ import { FeedbackHost } from "../ui/FeedbackHost";
 import { color } from "../ui/theme";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// 배경 지운 옷의 그림자는 투명 View에 걸어야 옷 모양을 따라가서 이 권고를 피할 수 없음
+LogBox.ignoreLogs(["cannot calculate shadow efficiently"]);
 
 // 앱을 보고 있을 때 울린 알림도 배너로 보여줌 (기본값은 앱이 앞에 있으면 안 보임)
 Notifications.setNotificationHandler({
