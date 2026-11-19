@@ -59,7 +59,7 @@ export default function TodayScreen() {
     }
   }, [show]);
 
-  // "다른 거"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디를 미리 받아둠.
+  // "다른 코디 볼래요"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디를 미리 받아둠.
   // 입힌 그림은 미리 만들지 않음: 이미지 생성이 가장 비싸서, 실제로 화면에 나올 때(show → dress)만
   const ahead = useRef<{ after: string; next: Promise<Recommendation> } | null>(null);
   const prefetch = (cur: Recommendation) => {
@@ -202,7 +202,7 @@ export default function TodayScreen() {
           </ScrollView>
 
           <BottomCTA overTabBar>
-            <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
+            <Button label="다른 코디 볼래요" variant="secondary" onPress={onNext} disabled={busy === "next"} />
             <Highlight on={step === 4} style={{ flex: 1 }}>
               <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} style={{ flex: 0 }} />
             </Highlight>
