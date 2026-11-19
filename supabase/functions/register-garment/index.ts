@@ -1,5 +1,3 @@
-// 옷 사진 → (1) 태깅 → (2) 상품컷 생성(선택) → (3) 저장 → 응답 뒤 (4) 컷 검증·다시 처리(백그라운드)
-// 배포: supabase functions deploy register-garment
 // 시크릿: supabase secrets set GEMINI_API_KEY=...
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -8,14 +6,12 @@ import { checkAiQuota, checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { decodeBase64, encodeBase64 } from "../_shared/base64.ts";
 import { logUsage } from "../_shared/usage.ts";
 
-
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const TAG_MODEL = Deno.env.get("TAG_MODEL") ?? "gemini-3.5-flash-lite";
 const IMAGE_MODEL = Deno.env.get("IMAGE_MODEL") ?? "gemini-nano-banana-2.1";
 // AI 상품컷은 기본 꺼짐 (배경 제거는 기기에서 무료로). 켜려면 시크릿 PRODUCT_SHOT=on
 const PRODUCT_SHOT = Deno.env.get("PRODUCT_SHOT") === "on";
 const BG_HEX = "#F4F4F4";
-// 배경 제거는 기기에서, 서버는 태깅만 하므로 처음 옷장 채우기에 넉넉하게
 const DAILY_LIMIT = envLimit("DAILY_REGISTER_LIMIT", 50);
 
 const admin = createClient(
@@ -23,7 +19,6 @@ const admin = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
-// ---------- 1. 태깅 ----------
 type Tags = {
   category: "top" | "bottom" | "outer" | "shoes" | "accessory";
   type: string;
@@ -83,7 +78,6 @@ async function tagGarment(imgB64: string, mime: string, userId: string, title?: 
             "You are tagging a single clothing item for a wardrobe app. " +
             "Ignore the background, hangers, hands and other objects. " +
             "Describe only the main garment. Be precise about color and visible details." +
-            // 상품 링크·상품명으로 등록하면 사진 설명 대신 실제 상품명을 이름으로
             (title
               ? ` The user says this item is: "${title}". Use it: name_ko = the product name only (Korean if given in Korean), ` +
                 "WITHOUT the brand, collaboration tags like [A X B], shop name, product codes, sizes or option text. brand = the brand (e.g. 드로우핏)."
@@ -103,12 +97,10 @@ async function tagGarment(imgB64: string, mime: string, userId: string, title?: 
   return JSON.parse(text);
 }
 
-// ---------- 1-1. 두께(따뜻함) 판단 ----------
 // 숫자를 한 번에 찍게 하면 애매할 때 3으로 몰리고 린넨·면 같은 핵심을 놓침 →
 // 원본 사진을 한 단계 위 모델로 "관찰"(소재·원단 두께·안감·입는 계절)시키고, 점수는 코드가 정함
 const WARMTH_MODEL = Deno.env.get("WARMTH_MODEL") ?? "gemini-3.5-flash";
 const SEASON_WARMTH = { summer: 1, spring_summer: 2, spring_fall: 3, early_winter: 4, deep_winter: 5 } as const;
-// 앱이 색 칩으로 보여주는 이름들 (ItemFacts의 COLORS와 맞춤). 자유롭게 쓰게 하면 "dark teal"처럼 흔치 않은 이름이 나옴
 // AI는 색 이름(색상)만 고르고, 진하기는 배경 지운 사진에서 잰 실제 색(hex)으로 앱이 정함
 // 값 = 그 색의 표준색 (앱 ItemFacts COLORS와 같은 값). 잰 색이 이와 너무 다르면 엉뚱한 부분을 잰 것으로 봄. multicolor는 재지 않음
 const FASHION_COLORS: Record<string, string | null> = {
@@ -156,7 +148,6 @@ async function assessWarmth(imgB64: string, mime: string, category: string, name
   return { warmth: warmthFrom(o), color: o.color };
 }
 
-/** 관찰 → 점수. 계절 답이 기본, 관찰과 어긋나면 바로잡음 (린넨은 여름옷, 패딩·털 안감은 한겨울) */
 export function warmthFrom(o: { material: string; thickness: string; lining: string; season: keyof typeof SEASON_WARMTH }) {
   let w: number = SEASON_WARMTH[o.season] ?? 3;
   if (o.material === "linen" || o.material === "seersucker") w = Math.min(w, 2);
@@ -166,7 +157,6 @@ export function warmthFrom(o: { material: string; thickness: string; lining: str
   return w;
 }
 
-// ---------- 2. 상품컷 생성 ----------
 function productPrompt(t: Tags) {
   return [
     "Recreate the garment in this photo as a clean e-commerce product photo.",
@@ -201,8 +191,6 @@ async function generateProductShot(imgB64: string, mime: string, tags: Tags, use
   return { bytes: decodeBase64(data.data), mime: data.mimeType ?? data.mime_type ?? "image/png" };
 }
 
-// ---------- 4. 컷 검증 (응답 보낸 뒤 서버에서 계속, 앱을 꺼도 진행) ----------
-// 기기가 만든 후보 A(그대로) / B(그림자까지 지움)를 원본과 비교해 깨끗한 쪽을 고르고, 둘 다 문제면 그 옷만 AI 상품컷으로
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const CHECK_SCHEMA = {
@@ -236,8 +224,8 @@ const downloadB64 = async (path: string) => encodeBase64(await downloadBytes(pat
 export function measureColor(png: Uint8Array): string | null {
   const img = decodePng(png);
   if (img.depth !== 8 || img.channels !== 4) return null;
-  const d = img.data, n = d.length / 4, step = Math.max(1, Math.floor(n / 20000)); // 2만 개 정도만 뽑아 봄
-  const px: [number, number, number, number][] = []; // [밝기, r, g, b]
+  const d = img.data, n = d.length / 4, step = Math.max(1, Math.floor(n / 20000));
+  const px: [number, number, number, number][] = [];
   for (let i = 0; i < n; i += step) {
     const [r, g, b, a] = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]];
     if (a > 200) px.push([0.2126 * r + 0.7152 * g + 0.0722 * b, r, g, b]);
@@ -248,7 +236,6 @@ export function measureColor(png: Uint8Array): string | null {
   const avg = (k: number) => Math.round(band.reduce((t, p) => t + p[k], 0) / band.length);
   return "#" + [avg(1), avg(2), avg(3)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
-/** 사람 눈 기준 밝기 L* (0~100) */
 function lightness(hex: string) {
   const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -262,7 +249,7 @@ const FIXED_TONE = new Set(["black", "white", "ivory", "cream", "charcoal", "nav
 /** 잰 색을 믿을 수 있으면 그 색, 아니면 null. 밝기가 정해진 색인데 35 이상 다르면 다른 부분(검은 신발의 흰 밑창, 흰 티의 큰 프린트)을 잰 것 */
 export function trustedHex(color: string, hex: string | null) {
   const ref = FASHION_COLORS[color];
-  if (!hex || !ref) return null; // 목록 밖 이름·멀티컬러는 재지 않음
+  if (!hex || !ref) return null;
   return FIXED_TONE.has(color) && Math.abs(lightness(hex) - lightness(ref)) >= 35 ? null : hex;
 }
 
@@ -304,7 +291,7 @@ async function checkCutouts(imgB64: string, mime: string, a: string, b: string |
 
 async function verifyCutout(p: {
   itemId: string; userId: string; imgB64: string; mime: string; tags: Tags; cutout: string; alt: string | null;
-  previous?: string | null; // 다시 검증일 때 그전에 보여주던 컷 (새 컷으로 바뀌면 지움)
+  previous?: string | null;
 }) {
   try {
     const check = await checkCutouts(p.imgB64, p.mime, p.cutout, p.alt, p.userId);
@@ -328,7 +315,7 @@ async function verifyCutout(p: {
         drop.push(p.cutout);
       } catch (e) {
         console.error("fallback product shot failed:", e);
-        patch.display = "original"; // 컷은 남겨둬서 사용자가 상세에서 직접 바꿀 수 있음
+        patch.display = "original";
       }
     }
 
@@ -338,11 +325,10 @@ async function verifyCutout(p: {
     if (drop.length) await removeWithThumbs(drop);
     console.log(`cutout check ${p.itemId}: ${check.best} [${check.problems.join(",")}]`);
   } catch (e) {
-    console.error("cutout check failed:", e); // 검증 실패 = 지금 컷 그대로
+    console.error("cutout check failed:", e);
   }
 }
 
-/** Gemini 호출 + 비용 기록 (step: tag / check / product_shot) */
 async function callGemini(model: string, body: unknown, userId: string, step: string) {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -358,17 +344,14 @@ async function callGemini(model: string, body: unknown, userId: string, step: st
   return json;
 }
 
-// ---------- 핸들러 ----------
 Deno.serve(async (req) => {
   try {
-    // 호출한 사용자 확인
     const jwt = req.headers.get("Authorization")?.replace("Bearer ", "");
     const { data: { user } } = await admin.auth.getUser(jwt);
     if (!user) return json({ error: "unauthorized" }, 401);
 
     const { itemId, originalPath, cutoutPath, cutoutAltPath, recheck, title, rewarm, fabric: rawFabric, splitTitle } = await req.json();
 
-    // 상품 페이지 제목 → 상품명·브랜드 (옷 상세 이름 칸에 링크를 넣을 때). 쇼핑몰마다 형식이 달라 규칙 대신 태깅과 같은 기준의 AI로
     if (typeof splitTitle === "string") {
       const limited = await checkAiQuota(admin, user.id);
       if (limited) return limited;
@@ -387,13 +370,11 @@ Deno.serve(async (req) => {
       const r = JSON.parse(text ?? "{}");
       return json_({ name: String(r.name_ko ?? "").trim(), brand: r.brand ? String(r.brand).trim() : null });
     }
-    const fabric = typeof rawFabric === "string" ? rawFabric.slice(0, 120) : undefined; // 상품 페이지 소재 혼용률 (링크 등록)
+    const fabric = typeof rawFabric === "string" ? rawFabric.slice(0, 120) : undefined;
 
-    // 두께 다시 매기기: 내 옷 전부를 새 판단(assessWarmth, 원본 사진)으로
     if (rewarm) {
       const limited = await checkAiQuota(admin, user.id);
       if (limited) return limited;
-      // itemId가 있으면 그 옷만 (옷 상세에서 링크로 소재를 알게 됐을 때)
       let q = admin.from("items").select("id, category, color, original_path, cutout_path, warmth, tags").eq("user_id", user.id);
       if (typeof itemId === "string") q = q.eq("id", itemId);
       const { data: rows } = await q;
@@ -424,7 +405,6 @@ Deno.serve(async (req) => {
     }
     const mine = (p: unknown) => (typeof p === "string" && p.startsWith(`originals/${user.id}/`) ? p : null);
 
-    // 다시 검증: 이미 등록된 옷의 새 컷 후보를 검증만 (태깅·쿼터 없음). 앱이 예전 옷을 다시 처리할 때 씀
     if (recheck) {
       const cutout = mine(cutoutPath);
       const { data: item } = await admin.from("items").select("original_path, cutout_path, tags").eq("id", itemId).eq("user_id", user.id).maybeSingle();
@@ -443,34 +423,29 @@ Deno.serve(async (req) => {
     if (!originalPath?.startsWith(`originals/${user.id}/`)) {
       return json({ error: "invalid path" }, 400);
     }
-    // 기기에서 배경을 지운 PNG (없거나 경로가 이상하면 무시)
     const cutout = mine(cutoutPath);
-    const alt = cutout ? mine(cutoutAltPath) : null; // 그림자까지 지운 후보 (검증에서 고르면 교체)
+    const alt = cutout ? mine(cutoutAltPath) : null;
 
-    // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "items", user.id, DAILY_LIMIT,
       `옷 등록은 하루 ${DAILY_LIMIT}벌까지 가능해요. 내일 다시 시도해주세요.`) ?? await checkAiQuota(admin, user.id);
     if (limited) {
-      await removeWithThumbs([originalPath, ...[cutout, alt].filter((p): p is string => !!p)]); // 앱이 먼저 올린 사진 정리
+      await removeWithThumbs([originalPath, ...[cutout, alt].filter((p): p is string => !!p)]);
       return limited;
     }
 
-    // 원본 다운로드
     const { data: file, error: dlErr } = await admin.storage.from("garments").download(originalPath);
     if (dlErr || !file) throw dlErr ?? new Error("download failed");
     const mime = file.type || "image/jpeg";
     const imgB64 = encodeBase64(new Uint8Array(await file.arrayBuffer()));
 
-    // 1) 태깅
     const measuring = measureAt(cutout); // AI 태깅과 동시에 (기다리는 시간이 늘지 않게)
     const tags = await tagGarment(imgB64, mime, user.id, typeof title === "string" ? title.trim().slice(0, 200) : undefined);
     const judged = await assessWarmth(imgB64, mime, tags.category, tags.name_ko, user.id, fabric).catch(() => null);
     if (judged) Object.assign(tags, { warmth: judged.warmth, color: judged.color });
     const hex = trustedHex(tags.color, await measuring);
     if (hex) (tags as Tags & { hex?: string }).hex = hex;
-    if (fabric) (tags as Tags & { fabric?: string }).fabric = fabric; // 다시 매길 때도 쓰게 남김
+    if (fabric) (tags as Tags & { fabric?: string }).fabric = fabric;
 
-    // 2) 상품컷 — 실패해도 원본으로 등록은 진행 (폴백)
     let productPath: string | null = null;
     if (PRODUCT_SHOT) try {
       const shot = await generateProductShot(imgB64, mime, tags, user.id);
@@ -484,7 +459,6 @@ Deno.serve(async (req) => {
       productPath = null;
     }
 
-    // 3) DB 저장
     const { data: item, error: insErr } = await admin.from("items").insert({
       id: itemId,
       user_id: user.id,
@@ -501,14 +475,12 @@ Deno.serve(async (req) => {
     }).select().single();
     if (insErr) throw insErr;
 
-    // 응답은 지금 컷으로 바로 보내고, 검증·다시 처리는 뒤에서 (끝나면 사진이 바뀌어 있음)
     if (cutout && !productPath) {
       EdgeRuntime.waitUntil(verifyCutout({ itemId, userId: user.id, imgB64, mime, tags, cutout, alt }));
     } else if (alt) {
-      await removeWithThumbs([alt]); // 상품컷을 쓰는 경우 후보는 필요 없음
+      await removeWithThumbs([alt]);
     }
 
-    // 앱에서 바로 보여줄 서명 URL
     const sign = async (p: string | null) =>
       p ? (await admin.storage.from("garments").createSignedUrl(p, 60 * 60)).data?.signedUrl ?? null : null;
 

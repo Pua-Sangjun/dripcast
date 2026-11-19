@@ -1,4 +1,3 @@
-// 설정: 앱 설정(알림)·약관·계정. 마이페이지 오른쪽 위 톱니바퀴로 들어옴 (탭들 위에 쌓임, 밀어서 뒤로)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
@@ -27,17 +26,15 @@ export default function SettingsScreen() {
   const [account, setAccount] = useState<Account | null>(null);
   const [cutout, setCutout] = useState<CutoutStats | null>(null);
   useEffect(() => {
-    loadAccount().then(setAccount).catch(() => {}); // 탈퇴할 때 로그인 방식(Apple)만 봄
+    loadAccount().then(setAccount).catch(() => {});
     cutoutStats().then(setCutout).catch(() => {});
   }, []);
 
-  // 아침 알림: 토글로 켜고 끄고, 시각은 따로 고름 (고르면 바로 적용하고 닫음)
   const [alarm, setAlarmState] = useState<AlarmTime | null>(null);
   const [editingAlarm, setEditingAlarm] = useState(false);
   useEffect(() => {
     loadAlarm().then(setAlarmState).catch(() => {});
   }, []);
-  // 설정 앱에서 알림 권한을 끌 수 있어서, 이 화면이 다시 보이거나 앱이 앞으로 올 때마다 확인
   const [allowed, setAllowed] = useState(true);
   // 켜려는데 권한이 없어 설정 앱으로 보냈을 때 켜려던 시각. 돌아와서 권한이 생겼으면 그대로 켜 줌 (안 그러면 토글이 꺼진 채로 남음)
   const wanted = useRef<AlarmTime | null>(null);
@@ -57,7 +54,7 @@ export default function SettingsScreen() {
     const sub = AppState.addEventListener("change", (s) => s === "active" && check());
     return () => sub.remove();
   }, []));
-  const alarmOn = !!alarm && allowed; // 토글은 "실제로 알림이 오는지" 그대로 (설정에서 꺼져 있으면 꺼짐)
+  const alarmOn = !!alarm && allowed;
   const applyAlarm = async (next: AlarmTime | null) => {
     try {
       if (!(await setAlarm(next))) {
@@ -67,8 +64,8 @@ export default function SettingsScreen() {
           {
             text: "설정 열기",
             onPress: () => {
-              wanted.current = next; // 설정에서 켜고 돌아오면 이 시각으로 자동으로 켬
-              openNotificationSettings(); // dripcast 알림 화면으로 바로
+              wanted.current = next;
+              openNotificationSettings();
             },
           },
         ]);
@@ -81,7 +78,7 @@ export default function SettingsScreen() {
       toastError(messageOf(e));
     }
   };
-  const toggleAlarm = (on: boolean) => applyAlarm(on ? alarm ?? DEFAULT_ALARM : null); // 처음 켜면 7:30
+  const toggleAlarm = (on: boolean) => applyAlarm(on ? alarm ?? DEFAULT_ALARM : null);
   const chooseAlarm = (key: string) => {
     setEditingAlarm(false);
     const next = ALARM_TIMES.find((t) => alarmLabel(t) === key);
@@ -97,7 +94,6 @@ export default function SettingsScreen() {
     if (ok) signOut().catch((e) => toastError(messageOf(e)));
   };
 
-  // 탈퇴는 사진 삭제·연결 끊기까지 몇 초 걸려서, 그동안 멈춘 것처럼 보이지 않게 진행 중 표시
   const [withdrawing, setWithdrawing] = useState(false);
   const withdraw = async () => {
     if (withdrawing) return;
@@ -110,11 +106,10 @@ export default function SettingsScreen() {
     if (!ok) return;
     setWithdrawing(true);
     try {
-      // Apple 로그인 사용자는 Apple 창에서 한 번 더 확인 → 그 코드로 서버가 Apple 연결까지 끊음 (취소하면 탈퇴 안 함)
       const appleCode = account?.provider === "apple" ? await appleRevokeCode() : undefined;
       if (appleCode === null) return;
       await deleteAccount(appleCode);
-      toast("탈퇴했어요. 그동안 고마웠어요"); // 로그인 화면 위에 뜸
+      toast("탈퇴했어요. 그동안 고마웠어요");
     } catch (e) {
       toastError(messageOf(e));
     } finally {
@@ -152,7 +147,6 @@ export default function SettingsScreen() {
           <Row label={withdrawing ? "탈퇴하는 중…" : "회원 탈퇴"} onPress={withdraw} muted />
         </Section>
 
-        {/* 슈퍼어드민만: 알림 시험, 기기 배경 제거 실측 */}
         {isAdmin && (
           <Section title="개발용">
             <Row label="추천 비교 (지금 vs 새 방식)" onPress={() => setComparing(true)} />

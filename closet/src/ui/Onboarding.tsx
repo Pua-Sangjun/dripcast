@@ -32,7 +32,6 @@ function useHole(on: boolean, r: number, pad: number) {
   return [setNode, on ? measure : undefined] as const;
 }
 
-
 export function TourDim() {
   const step = useTourStep();
   const holes = useTourHoles();
@@ -77,7 +76,6 @@ const DIM = "rgba(0,0,0,0.5)";
 const CORNERS = ["tl", "tr", "bl", "br"] as const;
 
 type Hole = { x: number; y: number; w: number; h: number; r?: number };
-/** 모서리 덧칠 칸 위치 */
 function cornerBox(h: Hole, c: (typeof CORNERS)[number]) {
   const r = Math.min(h.r ?? 0, h.w / 2, h.h / 2);
   return { x: c === "tr" || c === "br" ? h.x + h.w - r : h.x, y: c === "bl" || c === "br" ? h.y + h.h - r : h.y, w: r, h: r };
@@ -114,7 +112,7 @@ function Corner({ hole: h, corner }: { hole: { x: number; y: number; w: number; 
 
 export function TourCard({ step, onNext, children }: { step: number; onNext?: () => void; children?: ReactNode }) {
   const last = step === TOUR_STEPS;
-  const [holeRef, measureHole] = useHole(true, radius.lg, 0); // 카드 모양 그대로
+  const [holeRef, measureHole] = useHole(true, radius.lg, 0);
   return (
     <View ref={holeRef} onLayout={measureHole} collapsable={false}>
     <View style={s.card}>
@@ -139,7 +137,7 @@ export function TourCard({ step, onNext, children }: { step: number; onNext?: ()
 }
 
 export function Highlight({ on, children, style, radius: r = radius.md }: { on: boolean; children: ReactNode; style?: ViewStyle; radius?: number }) {
-  const [holeRef, measureHole] = useHole(on, r + 6, 6); // 깜빡이는 테두리까지 보이게 조금 넓게
+  const [holeRef, measureHole] = useHole(on, r + 6, 6);
   return (
     <View style={style} ref={holeRef} onLayout={measureHole} collapsable={false}>
       {children}
@@ -392,12 +390,10 @@ const s = StyleSheet.create({
   cardNextText: { fontSize: 15, fontWeight: "700", color: color.text },
   escape: { position: "absolute", alignSelf: "center", top: "45%", paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: "#FFFFFF" },
   ring: { position: "absolute", top: -4, left: -4, right: -4, bottom: -4, borderWidth: 2.5, borderColor: "#0A84FF" },
-  tapDemo: { alignItems: "center", paddingTop: space.sm, paddingBottom: space.xl }, // 손가락이 아래 [다음]과 안 겹치게
+  tapDemo: { alignItems: "center", paddingTop: space.sm, paddingBottom: space.xl },
   fakeBtn: { paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.md, backgroundColor: "#FFFFFF22", borderWidth: 1, borderColor: "#FFFFFF55" },
-  // 손가락은 버튼 오른쪽 아래 모서리에서 옆으로 다가와 톡 (아래로는 거의 안 내려가서 [다음]과 안 겹침)
   finger: { position: "absolute", right: "26%", bottom: space.xl - 14 },
 
-  // 시연
   demoScreen: { flex: 1, backgroundColor: color.bg, paddingHorizontal: space.xl, gap: space.xl },
   phoneWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
   phone: { width: W, height: H, borderRadius: 28, borderWidth: 6, borderColor: color.grey800, backgroundColor: color.bg, overflow: "hidden" },

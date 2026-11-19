@@ -10,9 +10,8 @@ import { BottomSheet } from "./BottomSheet";
 import { Button, Glass } from "./components";
 import { color, font, radius, space } from "./theme";
 
-const TAB_BAR = 84; // 탭바 위로 띄우기
+const TAB_BAR = 84;
 
-/** 앱 맨 위에 한 번만: 토스트와 시트를 그림 */
 export function FeedbackHost() {
   const { toast, dialog } = useFeedback();
   return (
@@ -23,7 +22,6 @@ export function FeedbackHost() {
   );
 }
 
-// ---------- 토스트 ----------
 function ToastView({ toast }: { toast: Toast }) {
   const { bottom } = useSafeAreaInsets();
   const [t] = useState(() => new Animated.Value(0));
@@ -48,7 +46,6 @@ function ToastView({ toast }: { toast: Toast }) {
       accessibilityRole="alert"
       style={[s.toast, { bottom: bottom + TAB_BAR, opacity: t, transform: [{ translateY }] }]}
     >
-      {/* 탭 바와 같은 리퀴드 글래스, 글자가 잘 읽히게 어둡게 물들임 */}
       <Glass style={s.toastBody} tint="rgba(24,24,27,0.55)" fallback="rgba(24,24,27,0.94)">
         <SymbolView name={icon} tintColor={iconColor} size={18} />
         <Text style={s.toastText} numberOfLines={2}>{toast.message}</Text>
@@ -57,7 +54,6 @@ function ToastView({ toast }: { toast: Toast }) {
   );
 }
 
-// ---------- 확인·입력 시트 ----------
 function DialogSheet({ dialog }: { dialog: Dialog | null }) {
   const [value, setValue] = useState("");
   const [current, setCurrent] = useState<Dialog | null>(null);

@@ -19,9 +19,9 @@ const PROVIDER_NAME = { kakao: "카카오", google: "Google", apple: "Apple" } a
 export default function MyScreen() {
   const profile = useProfile();
   const [account, setAccount] = useState<Account | null>(null);
-  const [avatarFailed, setAvatarFailed] = useState(false); // 사진을 못 받으면 실루엣으로
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [editingStep, setEditingStep] = useState<number | null>(null); // 실루엣 시트를 열 단계 (null = 닫힘)
+  const [editingStep, setEditingStep] = useState<number | null>(null);
   const [editingRoutine, setEditingRoutine] = useState<number | "new" | null>(null);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -42,10 +42,9 @@ export default function MyScreen() {
     setRefreshing(false);
   };
 
-  // 추천이 가장 먼저 지키는 값. 빈칸에 쓰기는 어려워서, 처음엔 옷장을 보고 AI가 쓴 문장을 확인·고치게 함
   const [suggesting, setSuggesting] = useState(false);
   const editStyle = async () => {
-    if (suggesting) return; // 살펴보는 중에 또 누르면 두 번 부르지 않게
+    if (suggesting) return;
     let suggestion: string | null = null;
     if (!profile?.style) {
       setSuggesting(true);
@@ -105,10 +104,9 @@ export default function MyScreen() {
       />
       <ScrollView
         contentContainerStyle={s.content}
-        contentInsetAdjustmentBehavior="automatic" // 떠 있는 탭 바 아래로도 끝까지 보이게
+        contentInsetAdjustmentBehavior="automatic"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
       >
-        {/* 프로필: 상자 없이 바탕 위에. 닉네임은 여기를 눌러 바꿈 */}
         <View>
           {account === null ? (
             <View style={s.profileRow}>
@@ -146,7 +144,6 @@ export default function MyScreen() {
 
         <TopWornCard stats={stats} />
 
-        {/* 둘 다 추천에 쓰이지만 성격이 달라서 나눔: 나(체형·취향, 거의 안 바뀜) / 내 일주일(요일마다 다름) */}
         <Section title="내 체형·취향">
           <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingStep(profile ? 1 : 0)} />
           <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingStep(profile ? 3 : 0)} />
@@ -184,7 +181,6 @@ export default function MyScreen() {
   );
 }
 
-/** 이번 달 많이 입은 옷 3벌 (날짜별 기록은 기록 탭). "이거 입을래요"를 누를수록 채워짐 */
 function TopWornCard({ stats }: { stats: Stats | null }) {
   const month = new Date().getMonth() + 1;
   if (!stats) return <Skeleton style={{ height: 150, borderRadius: radius.lg }} />;
@@ -210,7 +206,6 @@ function TopWornCard({ stats }: { stats: Stats | null }) {
         <Text style={font.caption}>{"오늘의 추천에서 '이거 입을래요'를 누르면 여기에 쌓여요"}</Text>
       )}
 
-      {/* 자주 입은 옷의 짝: 옷장을 고르게 입도록 */}
       {stats.unworn.count > 0 && (
         <Pressable onPress={() => router.navigate("/closet")} style={{ gap: space.sm }} accessibilityRole="button" accessibilityLabel={`${month}월에 안 입은 옷 ${stats.unworn.count}벌, 옷장 보기`}>
           <View style={s.unwornHead}>
@@ -232,14 +227,14 @@ const s = StyleSheet.create({
   card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50, gap: space.lg },
   topRow: { flexDirection: "row", gap: space.sm },
   // 칸 크기를 개수와 상관없이 고정: flex: 1이면 1벌일 때 한 칸이 줄 전체를 차지해 사진이 엄청 커짐
-  topItem: { width: "31%", alignItems: "center", gap: space.xs }, // 3칸 기준
+  topItem: { width: "31%", alignItems: "center", gap: space.xs },
   unwornHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  unwornImage: { width: "23%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" }, // 4칸 기준
+  unwornImage: { width: "23%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
   topImage: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xxl, gap: space.xl },
   profileRow: { flexDirection: "row", alignItems: "center", gap: space.md },
   avatar: { width: 56, height: 56, borderRadius: 28 },
   avatarFallback: { backgroundColor: color.silhouetteBg, overflow: "hidden", alignItems: "center" },
-  avatarSilhouette: { width: 56, height: 120, marginTop: 4 }, // 얼굴·어깨만 보이게
+  avatarSilhouette: { width: 56, height: 120, marginTop: 4 },
 });

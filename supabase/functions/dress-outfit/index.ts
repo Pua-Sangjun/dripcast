@@ -1,6 +1,3 @@
-// 오늘의 코디를 사용자 실루엣에 입힌 그림 (AI 이미지 생성)
-// 입력: { outfitId }   출력: { url, path, cached }
-// 같은 실루엣 + 같은 옷 조합이면 예전에 만든 그림을 재사용
 // 시크릿: GEMINI_API_KEY, (선택) DRESS_MODEL, DAILY_DRESS_LIMIT
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -81,7 +78,6 @@ Deno.serve(async (req) => {
     const silhouette = `${profile.body_set}-${profile.silhouette ?? "wave"}`;
     const key = await sha1(`${silhouette}|${[...outfit.item_ids].sort().join(",")}`);
 
-    // 1) 이미 만든 그림이 있으면 재사용 (이 코디 또는 같은 조합의 예전 코디)
     const reuse = outfit.dressed_path
       ? { dressed_path: outfit.dressed_path as string }
       : (await admin.from("outfits").select("dressed_path").eq("user_id", user.id).eq("dressed_key", key)
@@ -93,7 +89,6 @@ Deno.serve(async (req) => {
       return json({ ...(await signed(reuse.dressed_path)), cached: true });
     }
 
-    // 2) 하루 생성 한도 (재사용은 세지 않음)
     const kstMidnight = new Date(Date.now() + 9 * 3600_000);
     kstMidnight.setUTCHours(0, 0, 0, 0);
     const { count } = await admin.from("outfits").select("id", { count: "exact", head: true })
@@ -104,7 +99,6 @@ Deno.serve(async (req) => {
     const aiLimited = await checkAiQuota(admin, user.id);
     if (aiLimited) return aiLimited;
 
-    // 3) 실루엣 + 옷 사진(배경 지운 컷 우선) 준비
     const { data: rows } = await admin.from("items")
       .select("id, category, color, type, display, original_path, product_path, cutout_path, tags")
       .in("id", outfit.item_ids).eq("user_id", user.id);
@@ -133,12 +127,11 @@ Deno.serve(async (req) => {
     });
     if (!res.ok) throw new Error(`${DRESS_MODEL} ${res.status}: ${await res.text()}`);
     const out = await res.json();
-    await logUsage(admin, { userId: user.id, fn: "dress-outfit", step: "dress" }, DRESS_MODEL, out); // 비용 측정
+    await logUsage(admin, { userId: user.id, fn: "dress-outfit", step: "dress" }, DRESS_MODEL, out);
     const part = out.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData || p.inline_data);
     const img = part?.inlineData ?? part?.inline_data;
     if (!img?.data) throw new Error("no image returned");
 
-    // 4) 저장 + 기록
     const path = `dressed/${user.id}/${key}.png`;
     const { error: upErr } = await admin.storage.from("garments")
       .upload(path, decodeBase64(img.data), { contentType: img.mimeType ?? img.mime_type ?? "image/png", upsert: true });

@@ -1,4 +1,3 @@
-// 슈퍼어드민 전용: 추천 방식 비교 (v1 지금 / v2 새 방식). 결과를 보고 어느 쪽이 나은지 고르려고
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";

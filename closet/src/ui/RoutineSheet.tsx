@@ -7,12 +7,10 @@ import { BottomSheet } from "./BottomSheet";
 import { BottomCTA, Button, Choices, Field } from "./components";
 import { color, font, radius, space } from "./theme";
 
-const WEEK = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ key: d, label: DAYS[d] })); // 월요일부터
+const WEEK = [1, 2, 3, 4, 5, 6, 0].map((d) => ({ key: d, label: DAYS[d] }));
 
-/** 고정 일정 추가·고치기. index = 고칠 일정 번호, "new" = 새로 추가, null = 닫힘 */
 export function RoutineSheet({ index, onClose }: { index: number | "new" | null; onClose: () => void }) {
   return (
-    // 내용이 짧아서 꽉 찬 시트 대신 내용 높이만큼만 (키보드가 올라오면 시트가 같이 올라감)
     <BottomSheet visible={index !== null} onClose={onClose}>
       {index !== null && <RoutineForm key={String(index)} index={index} onClose={onClose} />}
     </BottomSheet>
@@ -55,7 +53,7 @@ function RoutineForm({ index, onClose }: { index: number | "new"; onClose: () =>
         style={s.scroll}
         contentContainerStyle={s.body}
         keyboardShouldPersistTaps="handled" // 키보드가 떠 있어도 요일·분위기 칩이 한 번에 눌림
-        alwaysBounceVertical={false} // 잘릴 때만 스크롤
+        alwaysBounceVertical={false}
       >
         <Text style={font.heading}>{editing ? "고정 일정 고치기" : "고정 일정 추가"}</Text>
         <Text style={[font.body, { color: color.grey600 }]}>캘린더에 안 적어도 그 요일엔 이 일정에 맞춰 골라드려요.</Text>
@@ -96,8 +94,8 @@ function RoutineForm({ index, onClose }: { index: number | "new"; onClose: () =>
 }
 
 const s = StyleSheet.create({
-  sheet: { flexShrink: 1 }, // 시트 최대 높이를 넘으면 스크롤 영역이 줄어들게
-  scroll: { flexGrow: 0 }, // 내용 높이만큼만 (기본은 남는 공간을 다 차지)
-  body: { paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.lg, gap: space.xl }, // 위는 시트 손잡이가 있어서 좁게
+  sheet: { flexShrink: 1 },
+  scroll: { flexGrow: 0 },
+  body: { paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.lg, gap: space.xl },
   input: { height: 52, borderRadius: radius.md, backgroundColor: color.grey50, paddingHorizontal: space.lg, fontSize: 17, color: color.text },
 });

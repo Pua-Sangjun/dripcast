@@ -6,9 +6,8 @@ import type { Recommendation } from "../lib/recommend";
 import { color, radius } from "./theme";
 
 const WIDTH = 240;
-const HEIGHT = (WIDTH * 16) / 9; // dress-outfit이 9:16으로 그림
+const HEIGHT = (WIDTH * 16) / 9;
 
-/** 실루엣에 입힌 오늘의 코디. 그리는 동안(10~20초)은 실루엣이 은은하게 깜빡이는 스켈레톤 */
 export function DressedLook({ rec, profile }: { rec: Recommendation; profile: Profile }) {
   return (
     <View style={s.frame}>

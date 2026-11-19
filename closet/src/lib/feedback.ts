@@ -1,6 +1,3 @@
-// 앱 전역 피드백: 토스트(짧은 알림) · 확인 시트 · 입력 시트
-// 화면 어디서든 toast("…") / await confirm({…}) / await prompt({…}) 로 부르고,
-// 실제 그리기는 _layout의 <FeedbackHost/>가 한 곳에서 담당
 import { useSyncExternalStore } from "react";
 
 export type ToastKind = "success" | "error" | "info";

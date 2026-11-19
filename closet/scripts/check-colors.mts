@@ -12,7 +12,7 @@ const appRows = [...app.matchAll(/\[\/(.+?)\/, "([^"]+)", "(#[0-9A-Fa-f]{6})?"\]
 
 let bad = 0;
 for (const [name, hex] of serverHex) {
-  const row = appRows.find((r) => r.re.test(name)); // 앱이 색 이름을 찾는 방식 그대로 (위에서부터 처음 맞는 줄)
+  const row = appRows.find((r) => r.re.test(name));
   if (!row) { console.error(`앱에 없는 색: ${name}`); bad++; }
   else if (row.hex !== hex) { console.error(`표준색 다름: ${name} 서버 ${hex} / 앱 ${row.label} ${row.hex}`); bad++; }
 }

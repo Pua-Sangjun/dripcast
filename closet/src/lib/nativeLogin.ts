@@ -1,8 +1,3 @@
-// 네이티브 로그인 (카카오톡 앱 / iOS Google 창) → ID 토큰
-// 웹 로그인 창의 "…supabase.co을(를) 사용하여 로그인" 확인창 없이 로그인하기 위함
-//
-// 네이티브 모듈이 빌드에 없거나(.env 키 미설정 포함) 쓸 수 없으면 null → 웹 로그인으로 대체
-// (require를 함수 안에서 해야, 모듈 없는 빌드에서도 앱이 죽지 않음)
 
 const KAKAO_NATIVE_APP_KEY = process.env.EXPO_PUBLIC_KAKAO_NATIVE_APP_KEY;
 const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
@@ -50,7 +45,6 @@ function google() {
   }
 }
 
-/** 카카오: 카카오톡 앱(없으면 카카오계정 창)으로 로그인 → OIDC ID 토큰 */
 async function kakaoIdToken(): Promise<NativeResult> {
   const sdk = kakao();
   if (!sdk) return null;
@@ -64,7 +58,6 @@ async function kakaoIdToken(): Promise<NativeResult> {
   }
 }
 
-/** Google: iOS 기본 Google 계정 선택 창 → ID 토큰 */
 async function googleIdToken(): Promise<NativeResult> {
   const sdk = google();
   if (!sdk) return null;

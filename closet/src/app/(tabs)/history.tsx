@@ -1,4 +1,3 @@
-// 기록 탭: 월별 달력(칸마다 그날 입은 실루엣) + 이번 달 요약 + 오늘과 비슷한 날씨에 입었던 코디. 코디는 누르면 시트로 크게
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
@@ -20,11 +19,9 @@ export default function HistoryScreen() {
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 });
   const [days, setDays] = useState<Map<number, DayLook> | null>(null);
-  // 오늘 추천을 받아 날씨를 알 때만 (null = 모름 → 섹션 숨김)
   const [similar, setSimilar] = useState<{ temp: { min: number; max: number }; looks: DayLook[] } | null>(null);
   const [open, setOpen] = useState<DayLook | null>(null);
 
-  // "이거 입을래요" 하고 넘어오면 바로 보이게 탭에 들어올 때마다
   useFocusEffect(useCallback(() => {
     loadMonth(ym.y, ym.m).then(setDays).catch(() => setDays(new Map()));
   }, [ym]));
@@ -41,7 +38,7 @@ export default function HistoryScreen() {
   };
 
   const lastDay = new Date(ym.y, ym.m, 0).getDate();
-  const lead = new Date(ym.y, ym.m - 1, 1).getDay(); // 1일의 요일(0=일)만큼 앞을 비움
+  const lead = new Date(ym.y, ym.m - 1, 1).getDay();
   const cells = [...Array(lead).fill(0), ...Array.from({ length: lastDay }, (_, i) => i + 1)];
   const today = isThisMonth ? now.getDate() : 0;
   const step = useTourStep();
@@ -130,7 +127,6 @@ export default function HistoryScreen() {
   );
 }
 
-/** "12일 기록 · 4일 연속 · 가장 추운 날 -2° (11월 28일)" */
 function MonthSummary({ days, today }: { days: Map<number, DayLook>; today: number }) {
   if (!days.size) {
     return <Text style={[font.caption, s.summary]}>{"오늘의 추천에서 '이거 입을래요'를 누르면 그날 코디가 달력에 남아요"}</Text>;
@@ -147,7 +143,6 @@ function MonthSummary({ days, today }: { days: Map<number, DayLook>; today: numb
   return <Text style={[font.label, s.summary]}>{parts.join(" · ")}</Text>;
 }
 
-/** 그날 코디: 날씨 · 실루엣 크게 · 입은 옷(누르면 옷장) · 추천 이유 */
 function DayDetail({ look, onClose }: { look: DayLook; onClose: () => void }) {
   const [items, setItems] = useState<ClosetItem[] | null>(null);
   useEffect(() => {

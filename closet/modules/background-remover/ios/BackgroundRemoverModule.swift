@@ -4,8 +4,6 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
-// 옷 사진에서 배경을 지우고 옷만 남긴 투명 PNG를 만든다 (iOS 17+, 기기 안에서 처리)
-// 후보 두 장: plain(그대로) / noShadow(옷에 붙은 그림자까지 지움). 어느 쪽이 깨끗한지는 서버(Gemini)가 검증해서 고름
 public class BackgroundRemoverModule: Module {
   public func definition() -> ModuleDefinition {
     Name("BackgroundRemover")
@@ -15,7 +13,6 @@ public class BackgroundRemoverModule: Module {
       return false
     }
 
-    // { plain, noShadow? } (둘 다 file:// PNG). 그림자로 보이는 게 없으면 noShadow 없음. 지원 안 하거나 실패하면 nil
     AsyncFunction("cutoutCandidatesAsync") { (uri: String) -> [String: String]? in
       guard #available(iOS 17.0, *) else { return nil }
       do {
@@ -36,11 +33,9 @@ public class BackgroundRemoverModule: Module {
     try handler.perform([request])
     guard let result = request.results?.first, !result.allInstances.isEmpty else { return nil }
 
-    // 발·폰 등이 같이 잡히면 가장 큰 물체(= 옷) 하나만 남긴다
     let instance = largestInstance(in: result)
     let maskBuf = try result.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler)
 
-    // 원본 픽셀(RGBA)과 같은 크기의 마스크(0~1)
     let w = Int(input.extent.width), h = Int(input.extent.height)
     var rgba = [UInt8](repeating: 0, count: w * h * 4)
     CIContext().render(input, toBitmap: &rgba, rowBytes: w * 4, bounds: input.extent, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
@@ -59,7 +54,7 @@ public class BackgroundRemoverModule: Module {
     var out = ["plain": plain]
     let shadow = shadowPixels(rgba: rgba, mask: mask, w: w, h: h)
     let inside = mask.reduce(0) { $0 + ($1 > 0.5 ? 1 : 0) }
-    if shadow.count > inside / 200 { // 0.5% 넘게 지울 게 있을 때만 두 번째 후보
+    if shadow.count > inside / 200 {
       var alpha = mask
       for i in shadow { alpha[i] = 0 }
       if let noShadow = try writePNG(rgba: rgba, alpha: alpha, w: w, h: h) { out["noShadow"] = noShadow }
@@ -67,7 +62,6 @@ public class BackgroundRemoverModule: Module {
     return out
   }
 
-  /// 그림자로 보이는 픽셀 번호들.
   /// 그림자 = 배경색을 그대로 어둡게 한 색(p ≈ s·bg) + 옷 대표색과는 다른 색 + 바깥 가장자리에서 이어진 것.
   /// 회색 소매처럼 색만으로는 그림자와 구분 안 되는 옷 부분도 걸릴 수 있어서, 이 후보는 서버 검증을 통과해야만 쓰임
   static func shadowPixels(rgba: [UInt8], mask: [Float], w: Int, h: Int) -> [Int] {
@@ -79,7 +73,7 @@ public class BackgroundRemoverModule: Module {
     }
     guard nbg > 0, !inside[0].isEmpty else { return [] }
     bg = bg.map { $0 / nbg }
-    let garment = inside.map { Double($0.sorted()[$0.count / 2]) } // 중앙값: 로고·무늬에 덜 흔들림
+    let garment = inside.map { Double($0.sorted()[$0.count / 2]) }
     let bgLen2 = bg[0] * bg[0] + bg[1] * bg[1] + bg[2] * bg[2]
 
     func isShadow(_ i: Int) -> Bool {
@@ -114,9 +108,8 @@ public class BackgroundRemoverModule: Module {
     return queue
   }
 
-  /// 알파를 적용해 옷 영역만 잘라낸 PNG (옷걸이 고리처럼 위로 튀어나온 가는 부분은 잘라냄)
   private static func writePNG(rgba: [UInt8], alpha: [Float], w: Int, h: Int) throws -> String? {
-    var solid = [UInt8](repeating: 0, count: w * h) // 고리 판단용 흑백 (255 = 옷)
+    var solid = [UInt8](repeating: 0, count: w * h)
     var minX = w, maxX = -1, minY = h, maxY = -1
     for y in 0..<h {
       for x in 0..<w where alpha[y * w + x] > 0.5 {
@@ -152,7 +145,6 @@ public class BackgroundRemoverModule: Module {
     return file.absoluteString
   }
 
-  /// 마스크에서 픽셀 수가 가장 많은 인스턴스 번호 (0은 배경)
   @available(iOS 17.0, *)
   private static func largestInstance(in result: VNInstanceMaskObservation) -> Int {
     let mask = result.instanceMask
@@ -172,14 +164,13 @@ public class BackgroundRemoverModule: Module {
     return result.allInstances.max { counts[$0] < counts[$1] } ?? 1
   }
 
-  /// 몸통 = 사진 짧은 변의 4%짜리 정사각형이 통째로 들어가는 곳. 그보다 위에 있는 부분(옷걸이 고리처럼 가는 것)의 높이 비율.
   /// shortcut: 위쪽만 보므로 옆으로 삐져나온 옷걸이 어깨선이나 두꺼운 플라스틱 고리는 남고, 캐미솔 끈처럼 가는 옷 부분은 같이 잘림.
   /// 이런 경우가 잦으면 옷걸이를 따로 찾는 세그멘테이션 모델로 바꾸기
   static func thinTopFraction(base: UnsafeRawPointer, width: Int, height: Int, stride: Int, label: UInt8) -> CGFloat {
     let side = 2 * max(2, min(width, height) / 50) + 1
     let has = { (y: Int, x: Int) in base.load(fromByteOffset: y * stride + x, as: UInt8.self) == label }
 
-    var colRun = [Int](repeating: 0, count: width) // 가로 side칸이 꽉 찬 줄이 세로로 몇 줄 이어졌는지
+    var colRun = [Int](repeating: 0, count: width)
     var top = -1, body = -1
     rows: for y in 0..<height {
       var run = 0

@@ -6,14 +6,13 @@ import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
 
-/** 눌렀을 때 살짝 작아지는 버튼 */
 export function Button(p: {
   label: string;
   onPress: () => void;
   variant?: "primary" | "secondary";
   disabled?: boolean;
   loading?: boolean;
-  destructive?: boolean; // 되돌릴 수 없는 동작 (빨간 버튼)
+  destructive?: boolean;
   style?: ViewStyle;
   accessibilityLabel?: string;
 }) {
@@ -44,26 +43,20 @@ export function Button(p: {
   );
 }
 
-/**
- * 화면 하단 고정 버튼 영역. overTabBar = 탭 화면: 리퀴드 글래스 탭 바가 화면 위에 떠 있어서 그만큼 올려야 버튼이 안 가려짐
- * (시트 안에서는 시트가 처리)
- */
 export function BottomCTA({ children, overTabBar }: { children: ReactNode; overTabBar?: boolean }) {
   const { bottom } = useSafeAreaInsets();
   // 탭 화면 내용은 탭 바 일부를 피해서 끝나지만 홈 표시줄 높이는 그대로 남음 → 그만큼 + 여유 (실기기 캡처로 맞춤: 버튼과 탭 바 사이 약 12pt)
   return <View style={[s.cta, overTabBar && { paddingBottom: bottom + space.md }]}>{children}</View>;
 }
 
-const GLASS = isLiquidGlassAvailable(); // iOS 26 이상
+const GLASS = isLiquidGlassAvailable();
 
-/** 화면 위에 떠 있는 작은 요소의 리퀴드 글래스 바탕. iOS 26 전에는 fallback 색 */
 export function Glass({ style, tint, fallback = color.grey50, children }: { style?: ViewStyle; tint?: string; fallback?: string; children: ReactNode }) {
   return GLASS
     ? <GlassView style={style} tintColor={tint} isInteractive>{children}</GlassView>
     : <View style={[style, { backgroundColor: fallback }]}>{children}</View>;
 }
 
-/** 동그란 글래스 아이콘 버튼 (뒤로·설정) */
 export function GlassIconButton({ symbol, label, onPress }: { symbol: string; label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
@@ -74,7 +67,6 @@ export function GlassIconButton({ symbol, label, onPress }: { symbol: string; la
   );
 }
 
-/** 큰 왼쪽 정렬 타이틀 (네이티브 헤더 대신) */
 export function ScreenTitle({ title, subtitle, right, onBack }: { title: string; subtitle?: string; right?: ReactNode; onBack?: () => void }) {
   const { top } = useSafeAreaInsets();
   return (
@@ -93,7 +85,6 @@ export function ScreenTitle({ title, subtitle, right, onBack }: { title: string;
   );
 }
 
-/** 로딩 자리 표시 (깜빡이는 회색 블록) */
 export function Skeleton({ style }: { style?: ViewStyle }) {
   const [opacity] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
@@ -107,7 +98,6 @@ export function Skeleton({ style }: { style?: ViewStyle }) {
   return <Animated.View style={[{ backgroundColor: color.grey100, borderRadius: radius.md, opacity }, style]} />;
 }
 
-/** 빈 화면·에러 화면 안내 */
 export function Notice(p: { title: string; description?: string; children?: ReactNode }) {
   return (
     <View style={s.notice}>
@@ -118,7 +108,6 @@ export function Notice(p: { title: string; description?: string; children?: Reac
   );
 }
 
-/** 작은 태그 칩 */
 export function Chip({ label }: { label: string }) {
   return (
     <View style={s.chip}>
@@ -136,7 +125,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-/** 칩 묶음. value가 배열이면 여러 개 고르기(누를 때마다 onChange로 토글은 부르는 쪽에서) */
 export function Choices<T extends string | number>({ options, value, onChange }: {
   options: { key: T; label: string }[];
   value: T | T[];

@@ -1,4 +1,3 @@
-// 개발용: 옷장 맨 아래 계절 바닥을 브라우저에서 미리 보기 (앱과 같은 배치 계산 src/ui/seasonScenes.ts 사용)
 // 실행: node --experimental-strip-types scripts/season-preview.mts > /tmp/seasons.html  (폭 390pt 기준)
 import {
   BEACH, DUNES, FALLING, HILLS, HUMPS, MEADOW, PILE_GROUND, PILE_GROUND_H, PILE_GROUND_LIFT, SCENE_H, SNOW, GRASS_BASE,
@@ -8,7 +7,6 @@ import {
 const W = 390;
 const GINKGO = new URL("../assets/images/ginkgo.png", import.meta.url).href.replace("file://", "");
 
-// 아래 절반이 잘린 타원: 앱과 같은 방식 (지름 2b 원을 scaleX로 늘림)
 const ellipse = (m: Ellipse, color: string, inset = 0) => {
   const r = m.b - inset;
   return `<div style="position:absolute;bottom:${m.h - m.b - r}px;left:${m.cx * W - r}px;width:${2 * r}px;height:${2 * r}px;border-radius:50%;background:${color};transform:scaleX(${(m.a * W - inset) / r})"></div>`;
@@ -21,7 +19,6 @@ const piece = (kind: Kind, size: number, x: number, bottom: number, rotate: numb
   else inner = `<span style="color:${kind.color};font-size:${size}px;line-height:${size}px">${kind.symbol === "snowflake" ? "❄" : "★"}</span>`;
   return `<div style="position:absolute;left:${x * W - size / 2}px;bottom:${bottom}px;transform:rotate(${rotate}deg)">${inner}</div>`;
 };
-// 떨어져 내려앉은 조각 (앱: 윗면에서 아래 60%가 묻히게)
 const landed = (season: "spring" | "autumn" | "winter", surface: (x: number) => number) =>
   [0.12, 0.27, 0.41, 0.55, 0.7, 0.86].map((x, i) => {
     const f = FALLING[season]; const kind = f.kinds[i % f.kinds.length]; const size = f.size[1] + 2;

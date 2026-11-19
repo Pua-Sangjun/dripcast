@@ -1,6 +1,3 @@
-// 아침 알림에 그날 코디: pg_cron이 5분마다 부름 (migrations/015_morning_push.sql)
-// 알림 시각이 된 사용자마다 → recommend-outfit으로 추천 계산(그 사용자로) → morning_recs에 저장 → Apple 푸시(APNs)로 보냄
-// 앱은 알림을 누르면 저장된 추천을 기다림 없이 보여줌. 캘린더 일정은 기기에만 있어서 고정 일정만 반영됨
 // 시크릿: CRON_SECRET, APNS_KEY_ID, APNS_PRIVATE_KEY(.p8 내용), APPLE_TEAM_ID, APPLE_CLIENT_ID(번들 ID)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { signES256 } from "../_shared/jwt.ts";
@@ -11,7 +8,7 @@ const admin = createClient(SUPABASE_URL, SERVICE_KEY);
 const CRON_SECRET = Deno.env.get("CRON_SECRET");
 const TOPIC = Deno.env.get("APPLE_CLIENT_ID") ?? "com.dripcast.ios";
 const WINDOW = 10; // 알림 시각부터 이 분 안에 돌면 보냄 (5분마다 실행 + 한 번 놓쳐도 다음에)
-const SEOUL = { lat: 37.5665, lon: 126.978 }; // 위치를 모르면 서울 날씨
+const SEOUL = { lat: 37.5665, lon: 126.978 };
 
 type Due = { user_id: string; push_token: string; push_env: "sandbox" | "production" | null; last_lat: number | null; last_lon: number | null };
 type Rec = {
@@ -26,7 +23,6 @@ Deno.serve(async (req) => {
     const today = kst.toISOString().slice(0, 10);
     const nowMin = kst.getUTCHours() * 60 + kst.getUTCMinutes();
 
-    // 알림 시각이 (지금 - 10분, 지금] 사이이고 푸시 토큰이 있는 사용자
     const { data: due, error } = await admin.from("profiles")
       .select("user_id, push_token, push_env, last_lat, last_lon")
       .not("push_token", "is", null)
@@ -39,7 +35,7 @@ Deno.serve(async (req) => {
     const sent = new Set((done ?? []).map((d) => d.user_id));
     const todo = (due as Due[]).filter((d) => !sent.has(d.user_id));
 
-    const auth = await apnsToken(); // 한 번 만든 인증 토큰을 이번 실행 동안 같이 씀 (1시간 유효)
+    const auth = await apnsToken();
     // DB 오류는 Error가 아니라 { message } 객체라 message를 꺼냄
     const results = await Promise.all(todo.map((u) => sendMorning(u, today, auth).catch((e) => ({ user: u.user_id, error: e?.message ?? String(e) }))));
     return json({ due: due.length, results });
@@ -59,11 +55,9 @@ async function sendMorning(u: Due, today: string, auth: string | null) {
   if (!res.ok) throw new Error(`recommend ${res.status}: ${await res.text()}`);
   const rec = (await res.json()) as Rec;
 
-  // 2) 저장 (앱이 알림을 누르면 이걸 바로 보여줌). 저장이 곧 "오늘 보냄" 표시
   const { error } = await admin.from("morning_recs").upsert({ user_id: u.user_id, date: today, rec });
   if (error) throw error;
 
-  // 3) 푸시
   if (!auth) return { user: u.user_id, push: "skipped: no APNS keys" };
   const status = await push(u, auth, morningText(rec));
   // 410 = 앱을 지웠거나 토큰이 바뀜 → 다시 보내지 않게 지움
@@ -71,7 +65,6 @@ async function sendMorning(u: Due, today: string, auth: string | null) {
   return { user: u.user_id, push: status };
 }
 
-/** "오늘 11°→16° · 비 60%" / "네이비 니트 가디건 + 화이트 셔츠 + 생지 데님" */
 export function morningText(rec: Rec) {
   const { min, max, pop, rain } = rec.weather;
   const ORDER = ["outer", "top", "bottom"];
@@ -85,7 +78,6 @@ export function morningText(rec: Rec) {
   };
 }
 
-/** APNs 인증 토큰 (.p8 키로 서명한 JWT). 키가 없으면 null → 추천만 저장하고 푸시는 건너뜀 */
 async function apnsToken() {
   const keyId = Deno.env.get("APNS_KEY_ID");
   const pem = Deno.env.get("APNS_PRIVATE_KEY");

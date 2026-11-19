@@ -1,16 +1,14 @@
-// 기상청 단기예보 (공공데이터포털 VilageFcstInfoService_2.0)
 // 시크릿: supabase secrets set KMA_SERVICE_KEY=<공공데이터포털 일반 인증키(Decoding)>
 
 const KMA_KEY = Deno.env.get("KMA_SERVICE_KEY")!;
 
 export type TodayWeather = {
-  min: number;        // 오늘 최저기온
-  max: number;        // 오늘 최고기온
-  pop: number;        // 오늘 낮 최대 강수확률 (%)
-  rain: boolean;      // 오늘 중 비/눈 예보 여부
+  min: number;
+  max: number;
+  pop: number;
+  rain: boolean;
 };
 
-/** 위경도 → 기상청 격자(nx, ny). 기상청 LCC 투영 공식 */
 export function toGrid(lat: number, lon: number) {
   const RE = 6371.00877, GRID = 5.0, SLAT1 = 30.0, SLAT2 = 60.0;
   const OLON = 126.0, OLAT = 38.0, XO = 43, YO = 136;
@@ -40,7 +38,6 @@ export function toGrid(lat: number, lon: number) {
   };
 }
 
-/** KST 기준 yyyymmdd */
 function kstDate(offsetDays = 0) {
   const d = new Date(Date.now() + 9 * 3600_000 + offsetDays * 86400_000);
   return d.toISOString().slice(0, 10).replaceAll("-", "");
@@ -81,12 +78,10 @@ export async function fetchTodayWeather(lat: number, lon: number): Promise<Today
   const todays = items.filter((i) => i.fcstDate === today);
   const num = (c: string) => todays.filter((i) => i.category === c).map((i) => Number(i.fcstValue));
 
-  // TMN/TMX가 있으면 그걸, 없으면 시간별 기온(TMP)에서 계산
   const tmp = num("TMP");
   const tmn = num("TMN")[0] ?? Math.min(...tmp);
   const tmx = num("TMX")[0] ?? Math.max(...tmp);
 
-  // 낮 시간(07~21시) 강수확률·강수형태
   const daytime = (c: string) =>
     todays.filter((i) => i.category === c && +i.fcstTime >= 700 && +i.fcstTime <= 2100)
       .map((i) => Number(i.fcstValue));

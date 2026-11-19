@@ -29,7 +29,6 @@ const PICK_COPY = {
   },
 } as const;
 
-/** 옷 추가(카메라·앨범): 처음이면 안내 후 요청, 이미 거절했으면 설정으로 안내 */
 export async function askPickPermission(kind: "camera" | "photos"): Promise<boolean> {
   const api = API[kind];
   const now = await api.get();
@@ -53,10 +52,6 @@ export async function askPickPermission(kind: "camera" | "photos"): Promise<bool
 
 const CONTEXT_PRIMER_KEY = "primer:context";
 
-/**
- * 오늘의 추천(위치·캘린더): 아직 안 물어본 게 있으면 한 번만 안내 후 요청.
- * 거절해도 추천은 기본 위치·일정 없이 계속 동작
- */
 export async function askContextPermissions(): Promise<{ location: boolean; calendar: boolean }> {
   const [loc, cal] = await Promise.all([API.location.get(), API.calendar.get()]);
   const result = { location: loc.granted, calendar: cal.granted };

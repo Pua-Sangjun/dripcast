@@ -1,4 +1,3 @@
-// iOS 기본 탭 바(UITabBarController): iOS 26에서 화면 위에 떠 있는 리퀴드 글래스 모양이 저절로 됨
 import { NativeTabs } from "expo-router/native-tabs";
 import { color } from "../../ui/theme";
 

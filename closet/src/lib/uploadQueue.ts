@@ -1,4 +1,3 @@
-// 여러 장 등록 대기열 — 화면과 독립적으로 돌아서 탭을 옮겨도 계속 처리됨
 import { useSyncExternalStore } from "react";
 import { registerGarment } from "./registerGarment";
 import { messageOf } from "./errors";
@@ -7,8 +6,8 @@ import { toast } from "./feedback";
 export type UploadJob = {
   key: string;
   uri: string;
-  title?: string; // 링크·상품명으로 등록할 때 이름
-  fabric?: string; // 링크로 등록할 때 상품 페이지의 소재 혼용률 (두께 판단용)
+  title?: string;
+  fabric?: string;
   status: "queued" | "working" | "done" | "failed";
   name?: string;
   error?: string;
@@ -24,7 +23,6 @@ const update = (key: string, patch: Partial<UploadJob>) => {
   emit();
 };
 
-// 한 번에 올린 묶음이 다 끝나면 결과를 토스트로 한 번만 알림
 let batch = { done: 0, failed: 0 };
 function reportIfIdle() {
   if (jobs.some((j) => j.status === "queued" || j.status === "working")) return;
@@ -73,7 +71,6 @@ export function dismiss(key: string) {
   emit();
 }
 
-/** 완료된 작업 정리 (옷장 목록에 반영된 뒤 호출) */
 export function clearDone() {
   if (!jobs.some((j) => j.status === "done")) return;
   jobs = jobs.filter((j) => j.status !== "done");

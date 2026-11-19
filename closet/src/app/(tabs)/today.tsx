@@ -33,7 +33,6 @@ export default function TodayScreen() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [dressFailed, setDressFailed] = useState<string | null>(null);
 
-  // 실루엣에 입히기 (자동). 실패하면 옷 사진 격자로 대체
   const hasProfile = !!profile;
   // force = 방금 실루엣을 골라서(프로필이 막 생겨서) 이 함수가 아직 예전 값을 볼 때
   const dress = useCallback((r: Recommendation, force = false) => {
@@ -59,7 +58,6 @@ export default function TodayScreen() {
     }
   }, [show]);
 
-  // "다른 코디 볼래요"를 한 번 누르면 계속 넘겨볼 가능성이 높아서, 다음 코디를 미리 받아둠.
   // 입힌 그림은 미리 만들지 않음: 이미지 생성이 가장 비싸서, 실제로 화면에 나올 때(show → dress)만
   const ahead = useRef<{ after: string; next: Promise<Recommendation> } | null>(null);
   const prefetch = (cur: Recommendation) => {
@@ -68,9 +66,7 @@ export default function TodayScreen() {
     ahead.current = { after: cur.outfit.id, next };
   };
 
-  // 첫 진입: 오늘 받은 추천이 있으면 즉시 표시, 없으면 새로 받기
   useEffect(() => {
-    // 오늘 이미 본 추천 → 없으면 서버가 아침 알림 때 미리 계산해 둔 추천 → 그것도 없으면 새로 받기
     loadTodayRec()
       .then((cached) => cached ?? loadMorningRec().catch(() => null))
       .then((cached) => {
@@ -85,7 +81,6 @@ export default function TodayScreen() {
       .finally(() => setInitialLoading(false));
   }, [fetchNew, dress]);
 
-  // 옷 추가 탭에서 돌아왔을 때, 옷이 부족해서 실패했던 상태면 다시 시도
   useFocusEffect(useCallback(() => {
     if (error?.code !== "need_more_items") return;
     fetchNew().catch(() => {});
@@ -103,13 +98,11 @@ export default function TodayScreen() {
       show(r);
       prefetch(r);
     } catch (e) {
-      // 보여주던 추천은 그대로 두고 안내만
       toastError(messageOf(e));
     }
     setBusy(null);
   };
 
-  // 누르는 즉시 완료로 보여주고, 실패하면 되돌림
   const onWorn = async () => {
     if (!rec) return;
     setWorn(true);
@@ -135,7 +128,6 @@ export default function TodayScreen() {
         subtitle={todayLabel()}
         title="오늘의 추천"
         right={
-          // 내 실루엣 — 눌러서 언제든 변경 (아직 안 골랐으면 빈 사람 모양 → 처음부터 고르기)
           <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={[s.me, !profile && s.meEmpty]} accessibilityRole="button" accessibilityLabel={profile ? "내 실루엣 바꾸기" : "내 실루엣 고르기"}>
             {profile
               ? <RNImage source={silhouetteImage(profile.body_set, profile.silhouette)} style={s.meImg} resizeMode="cover" />
@@ -172,7 +164,6 @@ export default function TodayScreen() {
         <>
           <ScrollView contentContainerStyle={s.content}>
             <Situation rec={rec} />
-            {/* 핵심 메시지를 먼저: 이유 → 옷 → 팁 */}
             {busy === "next" ? (
               <OutfitSkeleton />
             ) : (
@@ -180,7 +171,6 @@ export default function TodayScreen() {
                 <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
                 {profile && !dressFailed && <DressedLook rec={rec} profile={profile} />}
                 {profile === null && (
-                  // 실루엣을 아직 안 골랐으면: 고르면 이 코디를 입혀서 보여줌
                   <Pressable onPress={() => setEditingProfile(true)} style={s.pickSilhouette} accessibilityRole="button">
                     <SymbolView name="person.fill" tintColor={color.grey400} size={28} />
                     <View style={{ flex: 1, gap: 2 }}>
@@ -214,12 +204,11 @@ export default function TodayScreen() {
         <ProfileSetup
           initial={profile}
           onClose={() => setEditingProfile(false)}
-          startStep={profile ? 1 : 0} // 이미 골랐으면 실루엣부터, 처음이면 성별부터
+          startStep={profile ? 1 : 0}
           onDone={() => {
             setEditingProfile(false);
             toast(profile ? "내 실루엣을 바꿨어요" : "내 실루엣에 입혀볼게요");
-            ahead.current = null; // 미리 받아둔 건 예전 실루엣으로 입힌 그림
-            // 실루엣이 바뀌었으니 새 실루엣으로 다시 입힘
+            ahead.current = null;
             if (rec) {
               const r = { ...rec, dressed: undefined };
               setRec(r);
@@ -232,13 +221,11 @@ export default function TodayScreen() {
   );
 }
 
-// 기온 → 느낌 (아침·낮 따로 보여줌)
 const feel = (t: number) => (t <= 4 ? "추워요" : t <= 11 ? "쌀쌀해요" : t <= 16 ? "선선해요" : t <= 22 ? "포근해요" : t <= 27 ? "더워요" : "무더워요");
 
-/** 무엇을 보고 골랐는지: 아침·낮 기온과 느낌, 오늘 일정, 비, 오늘 팁 한 줄 (날씨 얘기라 한 칸에 모음) */
 function Situation({ rec }: { rec: Recommendation }) {
   const { min, max, pop, rain } = rec.weather;
-  const schedules = rec.schedules ?? []; // 예전에 받아둔 추천에는 일정 정보가 없음 → 아무것도 안 보여줌
+  const schedules = rec.schedules ?? [];
   return (
     <View style={s.situation}>
       <View style={s.temps}>
@@ -267,7 +254,6 @@ function Temp({ label, value }: { label: string; value: number }) {
   );
 }
 
-/** 고른 옷: 내 옷 사진 + 이름, 누르면 옷장에서 그 옷 상세 (옷마다 이유는 화면이 길어져서 읽어주기에만) */
 function ItemList({ rec }: { rec: Recommendation }) {
   const items = [...rec.items].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
   return (
@@ -297,7 +283,6 @@ function ItemList({ rec }: { rec: Recommendation }) {
 
 const LACK_TITLE = { thin: "두꺼운 {c}가 없어요", thick: "얇은 {c}가 없어요", none: "{c}가 없어요" };
 
-/** 오늘 기온에 맞는 옷이 옷장에 없을 때: 부족한 것 한 줄씩, 누르면 사면 좋을 옷을 무신사에서 검색 */
 function BuyCard({ buy }: { buy: NonNullable<Recommendation["buy"]> }) {
   return (
     <View style={s.buy}>
@@ -327,7 +312,6 @@ function LoadingSkeleton() {
   );
 }
 
-/** 이유 한 줄 + 옷 3줄 자리 */
 function OutfitSkeleton() {
   return (
     <>
@@ -363,6 +347,6 @@ const s = StyleSheet.create({
   meEmpty: { alignItems: "center", justifyContent: "center" },
   pickSilhouette: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
-  meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
+  meImg: { width: 40, height: 85, marginTop: 2 },
   noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
 });

@@ -1,8 +1,7 @@
-// 기기 배경 제거 시간 실측 (최적화 전후 비교·포트폴리오 수치용). 이 기기에만 쌓임
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const KEY = "metrics:cutout-ms";
-const MAX = 200; // 최근 200번만
+const MAX = 200;
 
 let queue = Promise.resolve(); // 2장씩 동시에 등록돼도 기록이 덮어써지지 않게 한 번에 하나씩
 

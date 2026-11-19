@@ -1,4 +1,3 @@
-// 마이페이지: 계정 정보·닉네임·작은 기록·회원 탈퇴
 import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./supabase";
@@ -8,11 +7,10 @@ import { fetchItems, type ClosetItem } from "./closet";
 
 export type Account = {
   provider: Provider | null;
-  nickname: string | null; // 앱에서 바꾼 닉네임 > 소셜 계정 이름
+  nickname: string | null;
   avatarUrl: string | null;
 };
 
-// 슈퍼어드민(만든 사람 계정)에게만 개발용 메뉴를 보여줌. 기기 안에서만 도는 미리보기·시험이라 앱에서 가려도 충분
 // shortcut: 계정 id를 코드에 박아 둠, 관리자가 늘거나 서버 권한이 필요해지면 profiles에 역할 칸을 둘 것
 const ADMIN_IDS = ["9673ab74-d66a-4b77-bfe4-c166d6ca75e9"];
 
@@ -26,8 +24,8 @@ export function useIsAdmin() {
 
 export type Stats = {
   items: number;
-  topWorn: (ClosetItem & { times: number })[]; // 이번 달 많이 입은 옷 3벌
-  unworn: { count: number; items: ClosetItem[] }; // 이번 달 한 번도 안 입은 옷 (사진은 최근 등록 4벌)
+  topWorn: (ClosetItem & { times: number })[];
+  unworn: { count: number; items: ClosetItem[] };
 };
 
 export async function loadAccount(): Promise<Account> {
@@ -57,7 +55,6 @@ export async function updateNickname(nickname: string) {
   if (error) throw new AppError("unknown", "저장하지 못했어요. 다시 시도해주세요");
 }
 
-/** 옷 수 + 이번 달 "입었어요" 기록한 날 수 */
 export async function loadStats(): Promise<Stats> {
   const first = new Date();
   first.setDate(1);
@@ -81,11 +78,9 @@ export async function loadStats(): Promise<Stats> {
   };
 }
 
-/** 회원 탈퇴: 서버에서 사진·기록·계정 삭제 → 로그인 화면으로 */
-/** appleCode: Apple 로그인 사용자면 탈퇴 직전 받은 일회용 코드 (서버가 Apple 연결을 끊는 데 씀) */
 export async function deleteAccount(appleCode?: string) {
   const { error } = await supabase.functions.invoke("delete-account", { body: { appleCode } });
   if (error) throw await toAppError(error);
-  await AsyncStorage.clear().catch(() => {}); // 오늘 추천 캐시 등
-  await supabase.auth.signOut({ scope: "local" }).catch(() => {}); // → 로그인 화면으로
+  await AsyncStorage.clear().catch(() => {});
+  await supabase.auth.signOut({ scope: "local" }).catch(() => {});
 }

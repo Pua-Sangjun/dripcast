@@ -6,19 +6,18 @@ import type { ClosetItem } from "../lib/closet";
 import { Skeleton } from "./components";
 import { color, font, radius, space } from "./theme";
 
-// 깔끔한 바탕(흰 배경·얇은 선) + 귀여움은 작은 움직임으로
 const ITEM_W = 92;
 const HANGER = 30;
-const HANGER_HEAVY = 36; // 두꺼운 옷걸이는 어깨 폭이 넓음
+const HANGER_HEAVY = 36;
 const WOOD = "#A9825C";
 
 type Theme = { rod: string; shelf: string };
 
 type Props = {
-  items: ClosetItem[] | null; // null = 불러오는 중
-  theme?: Theme; // 계절 색 (봉·선반)
+  items: ClosetItem[] | null;
+  theme?: Theme;
   onPress: (item: ClosetItem) => void;
-  freshIds?: Set<string>; // 방금 추가된 옷 → 등장 애니메이션
+  freshIds?: Set<string>;
 };
 
 export function Wardrobe({ items, onPress, freshIds, theme }: Props) {
@@ -36,7 +35,6 @@ export function Wardrobe({ items, onPress, freshIds, theme }: Props) {
   );
 }
 
-/** 봉에 옷걸이로 걸린 줄 (아우터·상의) */
 function Rail({ label, items, onPress, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; freshIds?: Set<string>; theme?: Theme }) {
   return (
     <View style={s.block}>
@@ -68,12 +66,10 @@ function Rail({ label, items, onPress, freshIds, theme }: { label: string; items
   );
 }
 
-// 코트·무스탕·패딩처럼 무거운 아우터는 어깨가 처지지 않게 두꺼운 나무 옷걸이 (봄버처럼 애매한 건 두께로 판단)
 const HEAVY = /coat|mustang|shearling|puffer|padding|parka|코트|무스탕|시어링|패딩|파카/i;
 const isHeavy = (i: ClosetItem) =>
   i.category === "outer" && (i.warmth >= 4 || HEAVY.test(`${i.tags.type ?? ""} ${i.tags.name_ko ?? ""}`));
 
-/** 옷걸이 + 옷. 나타날 때·누를 때 살랑 흔들림. 새 옷은 위에서 툭 떨어져 걸림 */
 function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: number; fresh?: boolean; onPress?: () => void }) {
   const [swing] = useState(() => new Animated.Value(1));
   const [drop] = useState(() => new Animated.Value(fresh ? 1 : 0));
@@ -82,7 +78,7 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
   useEffect(() => {
     if (fresh) {
       Animated.spring(drop, { toValue: 0, useNativeDriver: true, stiffness: 160, damping: 12 }).start();
-      swing.setValue(1.6); // 떨어진 반동으로 더 크게 흔들림
+      swing.setValue(1.6);
     }
     settle(fresh ? 120 : index * 60);
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -116,7 +112,6 @@ function Hanging({ item, index, fresh, onPress }: { item?: ClosetItem; index: nu
 
 const itemLabel = (i: ClosetItem) => `${i.tags.name_ko ?? i.color}, 자세히 보기`;
 
-/** 빈 봉: 빈 옷걸이 하나가 천천히 흔들림 */
 function EmptyRail() {
   const [swing] = useState(() => new Animated.Value(-1));
   useEffect(() => {
@@ -141,7 +136,6 @@ function EmptyRail() {
   );
 }
 
-/** 선반 줄 (하의·신발): 옅은 회색 판 위에 놓임 */
 function Shelf({ label, items, onPress, small, freshIds, theme }: { label: string; items: ClosetItem[] | null; onPress: Props["onPress"]; small?: boolean; freshIds?: Set<string>; theme?: Theme }) {
   const size = small ? ITEM_W * 0.75 : ITEM_W;
   return (
@@ -177,7 +171,6 @@ function Shelf({ label, items, onPress, small, freshIds, theme }: { label: strin
   );
 }
 
-/** 새로 놓인 옷: 뿅 하고 커지며 등장 */
 function Pop({ fresh, children }: { fresh?: boolean; children: ReactNode }) {
   const [scale] = useState(() => new Animated.Value(fresh ? 0.4 : 1));
   useEffect(() => {
@@ -186,7 +179,6 @@ function Pop({ fresh, children }: { fresh?: boolean; children: ReactNode }) {
   return <Animated.View style={{ transform: [{ scale }] }}>{children}</Animated.View>;
 }
 
-/** 배경 지운 컷은 그림자와 함께 그대로, 원본 사진은 작은 카드로 */
 function Garment({ item, height, width = ITEM_W, hanging }: { item: ClosetItem; height: number; width?: number; hanging?: boolean }) {
   const cutout = item.display === "product" && !!item.cutout_path;
   return (
@@ -218,15 +210,12 @@ function SectionLabel({ label, count }: { label: string; count?: number }) {
 const s = StyleSheet.create({
   wardrobe: { gap: space.xxl },
   block: { gap: space.md },
-  // 가로 스크롤은 화면 끝까지 (부모 좌우 여백 상쇄)
   bleed: { marginHorizontal: -space.xl },
-  // 봉은 화면 끝까지: 옷이 가로로 스크롤돼도 보이는 옷걸이는 항상 봉에 걸려 있게
   rod: { position: "absolute", top: 8, left: 0, right: 0, height: 3, backgroundColor: color.grey200 },
   row: { paddingHorizontal: space.xl, gap: space.md, alignItems: "flex-start" },
   hanging: { alignItems: "center", transformOrigin: "top" },
   hanger: { width: HANGER, height: HANGER, marginBottom: -6 },
   hangerHeavy: { width: HANGER_HEAVY, height: HANGER_HEAVY, marginBottom: -8 },
-  // 문구는 봉 아래(옷걸이 몸통 높이)에
   emptyRail: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingBottom: space.xs },
   emptyRailText: { marginTop: 18 },
   shelf: { borderRadius: radius.md, backgroundColor: color.grey50, overflow: "visible" },

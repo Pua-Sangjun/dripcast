@@ -1,4 +1,3 @@
-// 사용자 실루엣·선호 — 처음 시작 화면에서 고르고, 오늘의 추천에서 언제든 변경
 import { useSyncExternalStore } from "react";
 import { Image as RNImage, type ImageSourcePropType } from "react-native";
 import { Image } from "expo-image";
@@ -11,16 +10,15 @@ export type Fit = "slim" | "regular" | "over";
 
 export type Profile = {
   body_set: BodySet;
-  silhouette: Silhouette | null; // null = 잘 모르겠어요
+  silhouette: Silhouette | null;
   fit: Fit;
   concerns: string[];
-  // 구체적인 체형 (null = 모름)
   height_cm: number | null;
   build: Build | null;
   shoulders: Shoulders | null;
   legs: Legs | null;
-  routines?: Routine[]; // 실루엣 고르는 화면에서는 안 건드림
-  style?: string | null; // 직접 적은 스타일 (마이 탭)
+  routines?: Routine[];
+  style?: string | null;
 };
 
 export type Build = "slim" | "average" | "muscular" | "heavy";
@@ -56,7 +54,6 @@ export function classifyBody(set: BodySet, r: { shoulderHip: number; legTorso?: 
   return { shoulders, legs };
 }
 
-/** 캘린더에 안 적는 고정 일정. days: 0=일 ~ 6=토 */
 export type Mood = "casual" | "usual" | "neat";
 export type Routine = { days: number[]; title: string; mood: Mood };
 
@@ -68,7 +65,6 @@ export const MOODS: { key: Mood; label: string }[] = [
 
 export const DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
-/** [1,2,3,4,5] → "평일", [0,6] → "주말", 나머지 → "월·수·금" */
 export function daysLabel(days: number[]) {
   const key = [...days].sort().join("");
   if (key === "0123456") return "매일";
@@ -77,7 +73,6 @@ export function daysLabel(days: number[]) {
   return [1, 2, 3, 4, 5, 6, 0].filter((d) => days.includes(d)).map((d) => DAYS[d]).join("·");
 }
 
-// 진단처럼 들리지 않게 귀여운 이름 + 모습 설명만. 같은 실루엣이라도 남녀 체형 특징이 달라서 설명은 따로
 export const SILHOUETTES: { key: Silhouette; name: string; desc: Record<BodySet, string> }[] = [
   { key: "straight", name: "단단한 실루엣", desc: { female: "상체가 탄탄해요", male: "상체가 두꺼워요" } },
   { key: "wave", name: "부드러운 실루엣", desc: { female: "곡선이 부드러워요", male: "마른 편이에요" } },
@@ -90,7 +85,6 @@ export const FITS: { key: Fit; label: string }[] = [
   { key: "over", label: "오버핏" },
 ];
 
-// 남녀가 바라는 방향이 반대인 게 많음 (예: 어깨 넓어 보이기)
 export const CONCERNS: Record<BodySet, string[]> = {
   female: [
     "어깨가 넓어 보이기 싫어요",
@@ -124,7 +118,6 @@ const IMAGES: Record<BodySet, Record<Silhouette, ImageSourcePropType>> = {
 };
 
 // 실루엣 그림 6장을 앱이 켜질 때 미리 받아 둠 (메모리+디스크): 시트를 처음 열 때도, 앱을 다시 켠 뒤에도 바로 보이게
-// (개발 중엔 그림을 개발 서버에서 받아와서 처음 열 때 회색 카드만 보였음)
 Image.prefetch(
   Object.values(IMAGES)
     .flatMap((set) => Object.values(set))
@@ -133,10 +126,8 @@ Image.prefetch(
   "memory-disk",
 ).catch(() => {});
 
-/** "잘 모르겠어요"면 가운데 체형 이미지 */
 export const silhouetteImage = (set: BodySet, s: Silhouette | null) => IMAGES[set][s ?? "wave"];
 
-// ---------- 앱 전역 상태 (undefined = 아직 불러오는 중) ----------
 let current: Profile | null | undefined;
 const listeners = new Set<() => void>();
 const set = (p: Profile | null) => {
@@ -154,7 +145,6 @@ export function useProfile() {
   );
 }
 
-/** 내 프로필 불러오기. 없으면 null (→ 처음 시작 화면) */
 export async function loadProfile(): Promise<Profile | null> {
   const { data, error } = await supabase.from("profiles").select("body_set, silhouette, fit, concerns, height_cm, build, shoulders, legs, routines, style").maybeSingle();
   if (error) throw new AppError("network", "정보를 불러오지 못했어요");
@@ -172,7 +162,6 @@ export async function saveProfile(p: Omit<Profile, "routines" | "style">) {
   set({ ...current, ...p });
 }
 
-/** 고정 일정 전체를 바꿔 저장 (프로필은 처음 시작 화면에서 이미 만들어져 있음) */
 export async function saveRoutines(routines: Routine[]) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !current) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");
@@ -181,13 +170,11 @@ export async function saveRoutines(routines: Routine[]) {
   set({ ...current, routines });
 }
 
-/** 옷장 사진을 보고 AI가 쓴 스타일 문장 (옷이 5벌 미만이거나 실패하면 null) */
 export async function suggestStyle(): Promise<string | null> {
   const { data, error } = await supabase.functions.invoke<{ style: string | null }>("recommend-outfit", { body: { inferStyle: true } });
   return error ? null : data?.style ?? null;
 }
 
-/** 직접 적은 스타일 저장 (빈 칸이면 지움) */
 export async function saveStyle(style: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !current) throw new AppError("auth", "로그인이 풀렸어요. 앱을 다시 열어주세요");

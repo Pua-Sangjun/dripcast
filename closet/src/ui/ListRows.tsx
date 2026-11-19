@@ -1,4 +1,3 @@
-// 마이페이지·설정의 목록 줄 (회색 상자 묶음 + 눌러서 들어가는 줄 + 켜고 끄는 줄)
 import { useEffect, useState, type ReactNode } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { SymbolView } from "expo-symbols";

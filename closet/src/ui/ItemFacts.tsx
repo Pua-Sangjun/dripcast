@@ -8,8 +8,6 @@ const WARMTH = ["", "아주 얇아요", "얇아요", "보통 두께", "도톰해
 const FORMALITY = ["", "아주 캐주얼", "캐주얼", "세미 캐주얼", "단정해요", "포멀해요"];
 const SEASONS: Season[] = ["spring", "summer", "autumn", "winter"];
 
-// 태깅은 영어 색 이름("dark indigo")이라 한국어 이름 + 색 점으로. 앞에서부터 처음 맞는 것 (구체적인 이름이 먼저)
-// shortcut: dark·light는 이름만 붙이고 점 색은 그대로, 색 점이 어색한 옷이 많아지면 태깅에서 hex를 같이 받을 것
 const COLORS: [RegExp, string, string][] = [
   [/off.?white|ivory|ecru/, "아이보리", "#F4EFE3"],
   [/cream/, "크림", "#F3E9D2"],
@@ -38,10 +36,8 @@ const COLORS: [RegExp, string, string][] = [
   [/multi/, "멀티컬러", ""],
 ];
 
-// 밝기가 이름에 들어 있는 색은 "다크·라이트"를 붙이지 않음
 const FIXED_TONE = new Set(["아이보리", "크림", "화이트", "차콜", "블랙", "네이비", "스카이블루", "멀티컬러"]);
 
-/** sRGB "#rrggbb" → 사람 눈 기준 밝기 L* (0~100) */
 export function lightness(hex: string) {
   const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -49,10 +45,6 @@ export function lightness(hex: string) {
   return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
 }
 
-/**
- * 색 이름 → 한국어 이름과 칩 점 색. measured(사진에서 잰 실제 색)가 있으면 점은 실제 색, 진하기는 그 색의 기준보다 얼마나 밝은지로
- * shortcut: 기준과 밝기 차이 15 이상이면 다크·라이트, 사진 조명 탓에 자주 틀리면 기준값을 조정할 것
- */
 export function colorOf(name: string, measured?: string): { label: string; hex: string | null } {
   const n = name.toLowerCase();
   const hit = COLORS.find(([re]) => re.test(n));
@@ -62,10 +54,8 @@ export function colorOf(name: string, measured?: string): { label: string; hex: 
   return { label: tone + hit[1], hex: measured ?? (hit[2] || null) };
 }
 
-/** 두께는 옷(상의·하의·아우터)에만 의미가 있음. 신발·액세서리는 추천·계절 필터에서도 두께를 안 씀 */
 export const hasWarmth = (c: ClosetItem["category"]) => c === "top" || c === "bottom" || c === "outer";
 
-/** 옷 상세: 종류·색 / 입기 좋은 계절 / 두께·포멀함 눈금 */
 export function ItemFacts({ item, categoryLabel }: { item: ClosetItem; categoryLabel: string }) {
   const c = colorOf(item.color, item.tags.hex);
   const seasons = SEASONS.filter((s) => inSeason(item, s));
@@ -105,7 +95,6 @@ function Pill({ children, dot }: { children: string; dot?: string | null }) {
   );
 }
 
-/** 1~5 눈금 막대 */
 function Meter({ label, value, text, fill }: { label: string; value: number; text: string; fill: string }) {
   return (
     <View style={s.meter} accessible accessibilityLabel={`${label} 5단계 중 ${value}, ${text}`}>

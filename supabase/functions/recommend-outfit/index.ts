@@ -1,9 +1,3 @@
-// 오늘의 옷 추천
-// 입력: { lat, lon, events: string[], previousItemIds?: string[] }  또는 { inferStyle: true } → { style }
-//   서버 내부(morning-push): 헤더 x-cron-secret + { asUser, lat, lon }
-//   events          = 오늘 캘린더 일정 제목들 (앱에서 기기 캘린더 읽어서 전달)
-//   previousItemIds = "다른 거" 눌렀을 때 직전 추천 (같은 조합 피하기)
-// 출력: { outfit, items, weather, tip }
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { fetchTodayWeather, type TodayWeather } from "../_shared/kma.ts";
@@ -37,18 +31,15 @@ type Item = {
   tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string; material?: string; hex?: string };
 };
 
-// ---------- 규칙 1: 기온 → 두께 범위 ----------
 type Range = [number, number];
 
 function warmthRules(w: TodayWeather) {
   const avg = (w.min + w.max) / 2;
   const gap = w.max - w.min;
 
-  // 상의는 낮 기온 기준 (아우터 벗었을 때도 괜찮게)
   const top: Range = w.max >= 26 ? [1, 1] : w.max >= 21 ? [1, 2] : w.max >= 15 ? [2, 3] : w.max >= 9 ? [3, 4] : [3, 5];
   const bottom: Range = avg >= 23 ? [1, 2] : avg >= 12 ? [2, 3] : [3, 5];
 
-  // 아침 기온이 낮거나 일교차가 크면 아우터 필수
   const needOuter = w.min <= 17 || gap >= 8;
   const outer: Range = w.min >= 15 ? [1, 2] : w.min >= 10 ? [2, 3] : w.min >= 5 ? [3, 4] : [4, 5];
 
@@ -56,7 +47,6 @@ function warmthRules(w: TodayWeather) {
 }
 
 // 오늘 기온에 맞는 두께가 옷장에 아예 없는지. candidatesFor는 비면 기준을 낮춰서라도 고르므로, 원래 기준으로 따로 확인
-// thin = 가진 게 다 더 얇음(추운 날), thick = 다 더 두꺼움(더운 날), none = 그 종류가 하나도 없음
 type Lack = "thin" | "thick" | "none";
 function lackFor(cat: Item["category"], items: Item[], [lo, hi]: Range): Lack | null {
   const pool = items.filter((i) => i.category === cat);
@@ -64,10 +54,9 @@ function lackFor(cat: Item["category"], items: Item[], [lo, hi]: Range): Lack | 
   if (pool.some((i) => inRange(i.warmth, [lo, hi]))) return null;
   if (pool.every((i) => i.warmth < lo)) return "thin";
   if (pool.every((i) => i.warmth > hi)) return "thick";
-  return null; // 기준 양쪽에 걸쳐 있으면 가까운 걸로 충분
+  return null;
 }
 
-/** 옷장에 많은 색 상위 5개 (사면 좋을 옷 색 맞추기용) */
 function topColors(items: Item[]) {
   const n = new Map<string, number>();
   for (const i of items) n.set(i.color, (n.get(i.color) ?? 0) + 1);
@@ -78,21 +67,17 @@ const CAT_KO: Record<string, string> = { top: "상의", bottom: "하의", outer:
 const LACK_KO = { thin: "더 두꺼운", thick: "더 얇은", none: "" } as const;
 const gapLabel = (g: { category: string; lack: Lack }) => `${LACK_KO[g.lack]} ${CAT_KO[g.category]}`.trim();
 
-// ---------- 규칙 2: 일정 → 포멀함 범위 ----------
 const FORMAL_KW = ["면접", "발표", "미팅", "회의", "결혼식", "상견례", "interview", "presentation"];
 const CASUAL_KW = ["헬스", "운동", "pt", "러닝", "등산", "gym", "workout"];
 
-// 캘린더에 안 적는 고정 일정 (profiles.routines, 마이 탭에서 등록)
 type Routine = { days: number[]; title: string; mood: "casual" | "usual" | "neat" };
 
-/** 오늘 요일(0=일)의 고정 일정. 앱이 쓴 값이라도 모양은 한 번 더 확인 */
 function todayRoutines(raw: unknown, dow: number): Routine[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((r): r is Routine =>
     typeof r?.title === "string" && Array.isArray(r.days) && r.days.includes(dow) && ["casual", "usual", "neat"].includes(r.mood));
 }
 
-/** 캘린더의 특별한 일정이 먼저, 없으면 고정 일정 (둘 다 있으면 단정한 쪽) */
 function formalityRule(events: string[], routines: Routine[]): { range: Range; label: string } {
   const text = events.join(" ").toLowerCase();
   if (FORMAL_KW.some((k) => text.includes(k))) return { range: [4, 5], label: "포멀한 일정 있음" };
@@ -102,19 +87,16 @@ function formalityRule(events: string[], routines: Routine[]): { range: Range; l
   return { range: [1, 4], label: "평범한 하루" };
 }
 
-// ---------- 규칙 3: 로테이션 ----------
-// 상의는 3일, 하의는 2일 안에 입은 건 제외. 아우터·신발은 반복 허용
 const ROTATION_DAYS: Partial<Record<Item["category"], number>> = { top: 3, bottom: 2 };
 
 const inRange = (v: number, [lo, hi]: Range) => v >= lo && v <= hi;
 
-/** 카테고리별 후보. 후보가 비면 조건을 단계적으로 완화 */
 function candidatesFor(
   cat: Item["category"],
   items: Item[],
   warmth: Range,
   formality: Range,
-  recentlyWorn: Map<string, number>, // itemId → 며칠 전
+  recentlyWorn: Map<string, number>,
 ) {
   const pool = items.filter((i) => i.category === cat);
   const days = ROTATION_DAYS[cat] ?? 0;
@@ -122,10 +104,10 @@ function candidatesFor(
 
   const tries: ((i: Item) => boolean)[] = [
     (i) => inRange(i.warmth, warmth) && inRange(i.formality, formality) && notRecent(i),
-    (i) => inRange(i.warmth, warmth) && inRange(i.formality, formality),          // 로테이션 완화
+    (i) => inRange(i.warmth, warmth) && inRange(i.formality, formality),
     (i) => inRange(i.warmth, [warmth[0] - 1, warmth[1] + 1]) && inRange(i.formality, formality),
-    (i) => inRange(i.warmth, [warmth[0] - 1, warmth[1] + 1]),                     // 포멀함 완화
-    () => true,                                                                   // 최후: 있는 거 아무거나
+    (i) => inRange(i.warmth, [warmth[0] - 1, warmth[1] + 1]),
+    () => true,
   ];
   for (const t of tries) {
     const c = pool.filter(t);
@@ -137,7 +119,6 @@ function candidatesFor(
 // 옷이 많아져도 Gemini에 보내는 양(토큰·비용·응답 시간)이 일정하도록 카테고리별 상한 (후보마다 사진 1장이 같이 감)
 const MAX_CANDIDATES = Number(Deno.env.get("MAX_CANDIDATES")) || 8;
 
-/** 오래 안 입은 옷 우선(안 입어본 옷이 맨 앞), 같은 조건끼리는 섞어서 매번 같은 옷만 나오지 않게 */
 function capCandidates(c: Item[], recentlyWorn: Map<string, number>, max = MAX_CANDIDATES) {
   if (c.length <= max) return c;
   const daysAgo = (i: Item) => recentlyWorn.get(i.id) ?? Infinity;
@@ -148,7 +129,6 @@ function capCandidates(c: Item[], recentlyWorn: Map<string, number>, max = MAX_C
     .map(({ i }) => i);
 }
 
-// ---------- LLM: 후보 중 조합 선택 ----------
 const PICK_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -199,7 +179,6 @@ const brief = (i: Item) => ({
   formality: i.formality,
 });
 
-// ---------- v2 (비교 중): 후보는 같게, "멋있어 보이는가"를 기준으로 3안을 만들고 가장 나은 것 ----------
 const PICK_V2_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -263,10 +242,8 @@ async function pickV2(input: Parameters<typeof pickWithLLM>[0]) {
   return { ...best, reason: r.reason, whys: r.whys, tip: r.tip, proposals: r.proposals };
 }
 
-// 비교 모드는 슈퍼어드민만 (앱 개발용 메뉴와 같은 계정)
 const ADMINS = ["9673ab74-d66a-4b77-bfe4-c166d6ca75e9"];
 
-// ---------- 사용자 실루엣·선호 ----------
 type Profile = {
   body_set: "female" | "male";
   silhouette: "straight" | "wave" | "natural" | null;
@@ -276,8 +253,8 @@ type Profile = {
   build?: "slim" | "average" | "muscular" | "heavy" | null;
   shoulders?: "narrow" | "average" | "broad" | null;
   legs?: "short" | "average" | "long" | null;
-  routines?: unknown; // 모양 확인은 todayRoutines에서
-  style?: string | null; // 사용자가 직접 적은 스타일 (마이 탭)
+  routines?: unknown;
+  style?: string | null;
 };
 
 const BODY_LABEL: Record<string, string> = {
@@ -285,7 +262,6 @@ const BODY_LABEL: Record<string, string> = {
   narrow: "좁은 편", broad: "넓은 편", short: "짧은 편", long: "긴 편",
 };
 
-/** 키·체격·어깨·다리 중 아는 것만 "키 175cm, 체격 마른 편, 어깨 좁은 편" */
 function bodyLine(p: Profile) {
   const parts = [
     p.height_cm ? `키 ${p.height_cm}cm` : "",
@@ -296,7 +272,6 @@ function bodyLine(p: Profile) {
   return parts.length ? `실제 체형: ${parts.join(", ")}. 이 체형에 맞는 기장·핏·볼륨으로 골라.` : "";
 }
 
-// 같은 실루엣이라도 남녀 체형 특징과 스타일링 방향이 다름 (예: 하이웨이스트는 여성 공식)
 const SILHOUETTE_GUIDE: Record<Profile["body_set"], Record<string, string>> = {
   female: {
     straight: "단단한 실루엣(상체에 볼륨이 있고 탄탄함) → 깔끔한 정핏·심플한 디자인이 어울림, 부해 보이는 레이어링은 피하기",
@@ -323,7 +298,6 @@ function profileLines(profile: Profile | null, learnedFit: string | null) {
   ];
 }
 
-/** 최근 30일 "이거 입을래요"한 코디의 옷 핏 중 가장 많은 것 (충분히 쌓였을 때만) */
 function learnedFitFrom(acceptedItemIds: string[][], items: Item[]) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const counts = new Map<string, number>();
@@ -384,7 +358,6 @@ async function pickWithLLM(input: {
     "후보 (각 줄 다음 이미지가 그 옷 사진):",
   ].filter(Boolean).join("\n");
 
-  // 후보마다 "[top] {태그}" 글 + 사진. 사진을 못 받은 옷은 글만
   const parts: unknown[] = [{ text: prompt }];
   const all = Object.entries(input.cands).flatMap(([cat, list]) => list.map((i) => ({ cat, i })));
   const photos = await Promise.all(all.map(({ i }) => thumbB64(i).catch(() => null)));
@@ -400,7 +373,6 @@ async function pickWithLLM(input: {
   };
 }
 
-/** 글+사진 parts → 스키마대로 JSON. PICK_MODEL이 실패하면 lite로 한 번 더 */
 async function gemini(parts: unknown[], schema: unknown, temperature: number, userId: string, step: string) {
   const call = (model: string) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -422,13 +394,12 @@ async function gemini(parts: unknown[], schema: unknown, temperature: number, us
   }
   if (!res.ok) throw new Error(`gemini ${res.status}: ${await res.text()}`);
   const json = await res.json();
-  await logUsage(admin, { userId, fn: "recommend-outfit", step }, model, json); // 비용 측정 (실제로 쓴 모델로)
+  await logUsage(admin, { userId, fn: "recommend-outfit", step }, model, json);
   const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
   if (!text) throw new Error("gemini: empty response");
   return JSON.parse(text);
 }
 
-// ---------- 옷장 → 스타일 요약 (마이 탭 "내 스타일"을 빈칸 대신 미리 채워 줌) ----------
 const STYLE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -441,7 +412,6 @@ const STYLE_SCHEMA = {
   required: ["style"],
 };
 
-/** 최근 옷 40벌 사진을 보고 스타일 한 문단. 옷이 5벌 미만이면 판단 근거가 부족해서 null */
 async function inferStyle(userId: string): Promise<string | null> {
   const { data, error } = await admin.from("items").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(40);
   if (error) throw error;
@@ -457,7 +427,6 @@ async function inferStyle(userId: string): Promise<string | null> {
   return r.style.trim().slice(0, 200) || null;
 }
 
-/** 목록용 썸네일(배경 지운 컷 → AI 상품컷 → 원본 순)을 base64로. 앱 옷장 목록과 같은 사진 */
 async function thumbB64(i: Item) {
   const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
   const thumb = i.has_thumbs && path !== i.product_path ? path.replace(/(\.[a-z]+)$/, ".thumb$1") : path;
@@ -466,13 +435,11 @@ async function thumbB64(i: Item) {
   return { mime: data.type || (thumb.endsWith(".png") ? "image/png" : "image/jpeg"), data: encodeBase64(new Uint8Array(await data.arrayBuffer())) };
 }
 
-// LLM이 이상한 id를 주면 규칙 기반으로 대체
 const randomOf = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 function validOrRandom(id: string | null | undefined, cands: Item[]) {
   return cands.find((c) => c.id === id) ?? (cands.length ? randomOf(cands) : null);
 }
 
-// ---------- 핸들러 ----------
 Deno.serve(async (req) => {
   try {
     const body = await req.json();
@@ -483,7 +450,6 @@ Deno.serve(async (req) => {
     const user = internal ? { id: body.asUser as string } : (await admin.auth.getUser(jwt)).data.user;
     if (!user) return json({ error: "unauthorized" }, 401);
 
-    // 내 스타일 미리 채우기: 추천과 같은 옷 사진·모델을 써서 이 함수에 같이 둠 (추천 횟수 한도에는 안 셈)
     if (body.inferStyle) return (await checkAiQuota(admin, user.id)) ?? json({ style: await inferStyle(user.id) });
     const { lat, lon, events = [], previousItemIds = [] } = body;
     if (typeof lat !== "number" || typeof lon !== "number") return json({ error: "lat/lon required" }, 400);
@@ -503,12 +469,10 @@ Deno.serve(async (req) => {
     if (itemsRes.error) throw itemsRes.error;
     const items = (itemsRes.data ?? []) as Item[];
 
-    // 상의·하의가 없으면 날씨를 기다리지 않고 바로 안내
     if (!items.some((i) => i.category === "top") || !items.some((i) => i.category === "bottom")) {
       return json({ error: "need_more_items", message: "추천하려면 상의와 하의를 최소 1벌씩 등록해주세요" }, 422);
     }
 
-    // Gemini 호출 전에 일일 쿼터 확인
     const limited = await checkDailyQuota(admin, "outfits", user.id, DAILY_LIMIT,
       `추천은 하루 ${DAILY_LIMIT}번까지 받을 수 있어요. 내일 다시 시도해주세요.`) ?? await checkAiQuota(admin, user.id);
     if (limited) return limited;
@@ -522,16 +486,14 @@ Deno.serve(async (req) => {
       recentlyWorn.set(l.item_id, Math.min(ago, recentlyWorn.get(l.item_id) ?? Infinity));
     }
 
-    // 규칙으로 후보 추리기
     const w = warmthRules(weather);
     const routines = todayRoutines((profileRes.data as Profile | null)?.routines, new Date(today).getUTCDay());
     const f = formalityRule(events, routines);
-    const schedules = [...routines.map((r) => r.title), ...events]; // 고정 일정 + 캘린더 (화면 요약에도 씀)
+    const schedules = [...routines.map((r) => r.title), ...events];
     const gaps = (["outer", "top", "bottom"] as const)
       .filter((c) => c !== "outer" || w.needOuter)
       .map((category) => ({ category, lack: lackFor(category, items, w[category]) }))
       .filter((g): g is { category: "outer" | "top" | "bottom"; lack: Lack } => !!g.lack);
-    // 아우터가 얇으면 상의로 보완: 껴입기 좋은 두꺼운 쪽으로
     if (gaps.some((g) => g.category === "outer" && g.lack === "thin")) w.top = [Math.min(5, w.top[0] + 1), 5];
     const cands: Record<string, Item[]> = {
       top: candidatesFor("top", items, w.top, f.range, recentlyWorn),
@@ -543,7 +505,6 @@ Deno.serve(async (req) => {
       return json({ error: "need_more_items", message: "추천하려면 상의와 하의를 최소 1벌씩 등록해주세요" }, 422);
     }
 
-    // 비교 모드: 같은 옷장·날씨로 v1(지금)과 v2(새 방식)를 나란히, 기록은 남기지 않음
     if (body.compare && ADMINS.includes(user.id)) {
       const base = {
         userId: user.id, weather, formalityLabel: f.label, events: schedules,
@@ -574,7 +535,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    // LLM 선택 (실패 시 규칙 기반 랜덤)
     let pick: Awaited<ReturnType<typeof pickWithLLM>> | null = null;
     try {
       pick = await pickWithLLM({
@@ -590,9 +550,7 @@ Deno.serve(async (req) => {
       console.error("LLM pick failed:", e);
     }
 
-    // 아우터: LLM이 골랐으면 그걸, 안 골랐어도 필요한 날이면 규칙으로 하나 넣기
     const outer = pick?.outer || w.needOuter ? validOrRandom(pick?.outer, cands.outer) : null;
-    // 신발: 등록된 게 있으면 항상 포함
     const shoes = validOrRandom(pick?.shoes, cands.shoes);
 
     const chosen = [
@@ -608,7 +566,6 @@ Deno.serve(async (req) => {
       weather.pop >= 60 ? "우산 챙기세요." : "",
     ].filter(Boolean).join(" ");
 
-    // 추천 기록 저장
     const { data: outfit, error: insErr } = await admin.from("outfits").insert({
       user_id: user.id,
       item_ids: chosen.map((i) => i.id),
@@ -617,16 +574,13 @@ Deno.serve(async (req) => {
     }).select().single();
     if (insErr) throw insErr;
 
-    // 이미지 서명 URL
     const withUrls = await Promise.all(chosen.map(async (i) => {
-      // "정리된 사진" = 배경 지운 컷 우선, 없으면 AI 상품컷
       const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
       const { data } = await admin.storage.from("garments").createSignedUrl(path, 60 * 60);
-      const why = pick?.whys?.find((w) => w.id === i.id)?.why ?? null; // LLM이 못 골라 규칙으로 넣은 옷은 없음
+      const why = pick?.whys?.find((w) => w.id === i.id)?.why ?? null;
       return { ...i, imageUrl: data?.signedUrl ?? null, why };
     }));
 
-    // 사면 좋을 옷: 부족한 종류만 (LLM 제안이 없으면 규칙으로 기본 문구)
     const buy = gaps.map((g) => {
       const s = pick?.buy?.find((b) => b.category === g.category);
       return { category: g.category, lack: g.lack, name: s?.name ?? gapLabel(g), why: s?.why ?? null };

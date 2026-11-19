@@ -1,4 +1,3 @@
-/* dripcast — 앱과 같은 톤: 흰 배경, 진한 글자, 회색 카드 */
 :root {
   --bg: #ffffff;
   --text: #18181b;
@@ -32,7 +31,6 @@ header.top .wrap { display: flex; align-items: center; gap: 10px; }
 header.top img { width: 32px; height: 32px; }
 header.top a { text-decoration: none; font-weight: 700; font-size: 18px; letter-spacing: -0.03em; }
 
-/* 홈 */
 .hero { text-align: center; padding: 72px 0 56px; }
 .hero img { width: 120px; height: 120px; transform-origin: 50% 15%; animation: swing 1.4s ease-out 1; }
 .hero h1 { margin: 16px 0 8px; font-size: 40px; letter-spacing: -0.04em; }
@@ -52,7 +50,6 @@ header.top a { text-decoration: none; font-weight: 700; font-size: 18px; letter-
 .card h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: -0.02em; }
 .card p { margin: 0; color: var(--grey600); }
 
-/* 문서 (개인정보처리방침·약관) */
 .doc { padding-top: 24px; padding-bottom: 64px; } /* 좌우 여백은 .wrap 그대로 */
 .doc h1 { font-size: 30px; letter-spacing: -0.03em; margin: 8px 0 4px; }
 .doc .meta { color: var(--grey500); font-size: 14px; margin: 0 0 32px; }

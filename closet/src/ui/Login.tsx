@@ -12,7 +12,6 @@ const MARK = require("../../assets/images/splash-icon.png");
 
 const NAMES: Record<Provider, string> = { kakao: "카카오", google: "Google", apple: "Apple" };
 
-/** 소셜 로그인 버튼 묶음 — 로그인되면 앱 상태(onAuthStateChange)가 알아서 다음 화면으로 */
 export function SocialButtons() {
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,13 +39,11 @@ export function SocialButtons() {
   );
 }
 
-// 각 회사 공식 로고 (브랜드 가이드 모양, 버튼 배경색과 같은 바탕)
 const LOGO = {
   kakao: require("../../assets/onboarding/kakao.png"),
   google: require("../../assets/onboarding/google.png"),
 } as const;
 
-// 각 회사 가이드 색 (카카오 #FEE500, Google 흰색+테두리, Apple 검정)
 const STYLE: Record<Provider, { bg: string; fg: string; border?: string }> = {
   kakao: { bg: "#FEE500", fg: "rgba(0,0,0,0.85)" },
   google: { bg: "#FFFFFF", fg: color.text, border: color.grey200 },
@@ -75,12 +72,10 @@ function LoginButton({ provider, busy, onPress }: { provider: Provider; busy: Pr
   );
 }
 
-/** 로그인 화면 (로그인 필수: 처음 실행·로그아웃·탈퇴 후) */
 export function LoginScreen() {
   const { top, bottom } = useSafeAreaInsets();
   return (
     <View style={[s.screen, { paddingTop: top + space.md, paddingBottom: bottom + space.md }]}>
-      {/* 로고는 봉 가운데 옷걸이로 보여주니 위쪽은 이름만 */}
       <Text style={s.brandName}>dripcast</Text>
 
       <Rack />
@@ -101,16 +96,14 @@ export function LoginScreen() {
   );
 }
 
-// 봉에 걸린 빈 옷걸이 3개 — 가운데는 구름 옷걸이 로고
 // hook = 고리 곡선의 한가운데(위에서부터 비율): 봉이 이 높이를 지나가야 고리가 봉을 감싼 것처럼 보임
 const HANGERS = [
   { kind: "plain", size: 64, hook: 0.27 },
   { kind: "logo", size: 104, hook: 0.24 },
   { kind: "plain", size: 64, hook: 0.27 },
 ] as const;
-const ROD_Y = 34; // 봉의 가운데 높이 (봉 묶음 기준)
+const ROD_Y = 34;
 
-/** 빈 옷걸이 봉: 옷걸이들이 서로 다른 박자로 살랑살랑 (동작 줄이기 설정이면 정지) */
 function Rack() {
   const [still, setStill] = useState(false);
   useEffect(() => {
@@ -132,7 +125,7 @@ function SwayingHanger({ kind, size, hook, index, still }: { kind: "plain" | "lo
   const [sway] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (still) return;
-    const half = 1600 + index * 250; // 박자를 조금씩 다르게
+    const half = 1600 + index * 250;
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(sway, { toValue: 1, duration: half, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
       Animated.timing(sway, { toValue: -1, duration: half * 2, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
@@ -147,14 +140,14 @@ function SwayingHanger({ kind, size, hook, index, still }: { kind: "plain" | "lo
 
   const amp = kind === "logo" ? 4 : 6;
   const rotate = sway.interpolate({ inputRange: [-1, 1], outputRange: [`-${amp}deg`, `${amp}deg`] });
-  const grip = size * hook; // 봉이 지나가는 지점
+  const grip = size * hook;
   return (
     <Animated.View
       style={{
         width: size,
         height: size,
-        marginTop: ROD_Y - grip, // 봉(가운데 ROD_Y)이 고리 안쪽을 지나가게
-        transformOrigin: `50% ${hook * 100}%`, // 봉에 걸린 지점을 축으로 흔들림
+        marginTop: ROD_Y - grip,
+        transformOrigin: `50% ${hook * 100}%`,
         transform: [{ rotate }],
       }}
     >

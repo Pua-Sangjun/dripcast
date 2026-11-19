@@ -1,10 +1,9 @@
-// 기록 탭: 날마다 "이거 입을래요"한 코디 (그날 실루엣 그림·날씨·옷·추천 이유)
 import { supabase } from "./supabase";
 
 type Weather = { min: number; max: number; pop: number; rain: boolean };
 
 export type DayLook = {
-  date: string; // YYYY-MM-DD (한국 날짜)
+  date: string;
   outfitId: string;
   itemIds: string[];
   reason: string;
@@ -16,10 +15,7 @@ export type DayLook = {
 const KST = 9 * 3600_000;
 const kstDate = (iso: string) => new Date(Date.parse(iso) + KST).toISOString().slice(0, 10);
 
-/**
- * 기간 안의 날짜별 코디 (하루에 여러 번 골랐으면 마지막 것), 오래된 날부터.
- * 날짜는 created_at을 한국 시간으로 (outfits.date는 서버 UTC 기준이라 아침 추천이 전날로 찍힘)
- */
+// outfits.date는 서버 UTC 기준이라 아침 추천이 전날로 찍혀서 created_at을 한국 시간으로
 async function loadLooks(fromIso: string, toIso: string): Promise<DayLook[]> {
   const { data, error } = await supabase.from("outfits")
     .select("id, item_ids, reason, weather, dressed_path, created_at")
@@ -50,7 +46,6 @@ async function loadLooks(fromIso: string, toIso: string): Promise<DayLook[]> {
   return [...byDate.values()];
 }
 
-/** 그 달의 날짜(1~31) → 코디 */
 export async function loadMonth(year: number, month: number): Promise<Map<number, DayLook>> {
   const from = new Date(Date.UTC(year, month - 1, 1) - KST).toISOString();
   const to = new Date(Date.UTC(year, month, 1) - KST).toISOString();
@@ -58,7 +53,6 @@ export async function loadMonth(year: number, month: number): Promise<Map<number
   return new Map(looks.map((l) => [Number(l.date.slice(8, 10)), l]));
 }
 
-/** 최근 120일 중 오늘과 기온이 비슷했던 날의 코디 (아침·낮 기온 차이 합이 6도 이내, 가까운 순 3개, 오늘 제외) */
 export async function loadSimilar(today: { min: number; max: number }): Promise<DayLook[]> {
   const now = Date.now();
   const looks = await loadLooks(new Date(now - 120 * 86400_000).toISOString(), new Date(now).toISOString());

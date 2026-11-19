@@ -1,4 +1,3 @@
-// 회원 데이터 삭제: 사진 파일(원본·컷·썸네일·상품컷·입힌 그림) → 계정
 // 계정을 지우면 items / wear_logs / outfits / profiles 는 on delete cascade로 함께 삭제됨
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { signES256 } from "./jwt.ts";
@@ -73,7 +72,6 @@ export async function revokeApple(code: string) {
   return { status: res.status };
 }
 
-/** Apple에 보내는 client_secret: .p8 키로 서명한 5분짜리 JWT */
 export async function appleClientSecret(p: { teamId: string; keyId: string; clientId: string; pem: string }) {
   const now = Math.floor(Date.now() / 1000);
   return signES256({ kid: p.keyId }, { iss: p.teamId, iat: now, exp: now + 300, aud: "https://appleid.apple.com", sub: p.clientId }, p.pem);

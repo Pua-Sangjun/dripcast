@@ -7,17 +7,13 @@ import { color } from "./theme";
 export const SPLASH_SIZE = 160;
 const MARK = require("../../assets/images/splash-icon.png");
 
-/**
- * 네이티브 스플래시가 사라지는 순간 같은 자리에서 이어받아
- * 구름 옷걸이가 살랑 흔들린 뒤 부드럽게 사라짐
- */
 export function SplashOverlay({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const [swing] = useState(() => new Animated.Value(0));
   const [fade] = useState(() => new Animated.Value(1));
 
   useEffect(() => {
     if (!ready) return;
-    SplashScreen.hide(); // 아래 오버레이가 같은 모습이라 바뀌는 게 보이지 않음
+    SplashScreen.hide();
     swing.setValue(1);
     Animated.sequence([
       Animated.spring(swing, { toValue: 0, useNativeDriver: true, stiffness: 140, damping: 5 }),
@@ -32,7 +28,6 @@ export function SplashOverlay({ ready, onDone }: { ready: boolean; onDone: () =>
     <Animated.View style={[StyleSheet.absoluteFill, s.screen, { opacity: fade }]} pointerEvents="none">
       <Animated.Image
         source={MARK}
-        // 옷걸이 고리(위쪽 가운데)를 축으로 흔들림
         style={{ width: SPLASH_SIZE, height: SPLASH_SIZE, transformOrigin: "50% 15%", transform: [{ rotate }, { scale }] }}
         resizeMode="contain"
       />

@@ -1,4 +1,3 @@
-// 화면에는 항상 사람이 읽을 수 있는 한국어 메시지만 보여주기
 
 export type AppErrorCode = "need_more_items" | "daily_limit" | "network" | "auth" | "unknown";
 
@@ -16,7 +15,6 @@ const FALLBACK: Record<AppErrorCode, string> = {
   unknown: "잠시 문제가 생겼어요. 다시 시도해주세요",
 };
 
-/** supabase.functions.invoke 에러 → AppError (서버가 준 한국어 message가 있으면 그대로 사용) */
 export async function toAppError(error: any): Promise<AppError> {
   const res: Response | undefined = error?.context;
   const status = typeof res?.status === "number" ? res.status : undefined;

@@ -17,18 +17,16 @@ import { color, font, radius, space } from "./theme";
 type Props = {
   initial?: Profile | null;
   onDone: () => void;
-  onClose?: () => void; // 변경 모드에서만 (처음 시작 화면은 닫기 없음)
-  startStep?: number; // 변경 모드에서 누른 항목의 단계로 바로 (0 남녀 · 1 실루엣 · 2 체형 · 3 핏)
+  onClose?: () => void;
+  startStep?: number;
 };
 
-/** 처음 시작 화면 / 실루엣 변경: ① 실루엣 세트 → ② 나랑 비슷한 모습 → ③ 내 체형 → ④ 핏·신경 쓰이는 부분 */
 export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props) {
   const { top } = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
   // 카드 폭을 직접 계산 (비율 지정만으로는 그림이 원본 크기로 그려짐)
   const cardW = (n: number) => (screenW - space.xl * 2 - space.md * (n - 1)) / n;
   const [step, setStepNow] = useState(startStep);
-  // 단계마다 내용 높이가 달라서, 시트 높이가 툭 바뀌지 않고 부드럽게 늘고 줄게
   const setStep = (n: number) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setStepNow(n);
@@ -50,7 +48,6 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
     setSaving(true);
     setError(null);
     try {
-      // 성별을 바꿨으면 다른 성별용 항목은 빼고 저장
       await saveProfile({
         body_set: bodySet, silhouette: silhouette ?? null, fit, concerns: concerns.filter((c) => CONCERNS[bodySet].includes(c)),
         height_cm: heightCm, build, shoulders, legs,
@@ -66,7 +63,6 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
   const toggleConcern = (c: string) =>
     setConcerns((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]));
 
-  // 처음 시작은 남녀만 고르고 바로 앱으로 (실루엣·체형·핏은 기본값, 마이페이지에서 바꿈). 처음부터 4단계를 다 시키면 무거움
   const quick = !initial;
   const lastStep = quick ? 0 : 3;
 
@@ -78,7 +74,6 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
   ];
 
   return (
-    // 시트(변경 모드, BottomSheet 안)는 내용 높이만큼만: 화면을 채우지 않고, 위는 시트 손잡이가 있어서 안전 영역 여백도 없음
     <View style={onClose ? s.inSheet : [s.screen, { paddingTop: top + space.md }]}>
       <View style={s.header}>
         {step > 0 ? (
@@ -94,7 +89,6 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
         ) : <View />}
       </View>
 
-      {/* alwaysBounceVertical=false: 내용이 다 들어가면 튕기지도 스크롤되지도 않고, 잘릴 때만 스크롤 */}
       <ScrollView style={onClose && s.sheetScroll} contentContainerStyle={s.content} alwaysBounceVertical={false}>
         <View style={{ gap: space.xs }}>
           <Text style={font.heading}>{TITLES[step][0]}</Text>
@@ -153,7 +147,6 @@ export function ProfileSetup({ initial, onDone, onClose, startStep = 0 }: Props)
         )}
       </ScrollView>
 
-      {/* 시트에서는 스크롤 영역이 내용 높이만큼만이라 버튼이 내용 바로 아래에 붙음 */}
       {!!error && <Text style={s.error}>{error}</Text>}
       <BottomCTA>
         {step < lastStep ? (
@@ -177,7 +170,6 @@ const BODY_ERROR = {
   unsupported: "이 기기에서는 사진 분석을 할 수 없어요. 아래에서 직접 골라주세요",
 } as const;
 
-/** ③ 내 체형: 키·체격은 직접, 어깨·다리는 전신 사진을 기기에서 분석해 채우고 고칠 수 있게 */
 function BodyStep(p: {
   bodySet: BodySet;
   height: string; onHeight: (v: string) => void; heightInvalid: boolean;
@@ -265,7 +257,6 @@ function BodyStep(p: {
   );
 }
 
-/** 실루엣 카드: 고르면 살짝 떠오름 */
 function Choice(p: { width: number; image: number | object; label: string; desc?: string; selected: boolean; onPress: () => void; small?: boolean }) {
   const [lift] = useState(() => new Animated.Value(0));
   const press = () => {
@@ -286,9 +277,9 @@ function Choice(p: { width: number; image: number | object; label: string; desc?
       <Animated.View style={[s.card, p.selected && s.cardOn, { transform: [{ scale }] }]}>
         <Image
           source={p.image as never}
-          style={{ width: p.width - 4, height: ((p.width - 4) * 640) / 300 }} // 테두리(2px×2)만 빼고 카드를 꽉 채움
+          style={{ width: p.width - 4, height: ((p.width - 4) * 640) / 300 }}
           contentFit="contain"
-          cachePolicy="memory-disk" // 앱이 켜질 때 미리 받아 둔 그림(profile.ts)을 그대로 씀 → 처음 열어도 바로 보임
+          cachePolicy="memory-disk"
         />
       </Animated.View>
       <Text style={[font.label, s.cardLabel, { fontSize: p.small ? 13 : 15, color: p.selected ? color.text : color.grey600 }]}>
@@ -319,8 +310,8 @@ function Pill(p: { label: string; selected: boolean; onPress: () => void; grow?:
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
-  inSheet: { flexShrink: 1 }, // 시트 최대 높이(화면 92%)를 넘으면 스크롤 영역이 줄어들게
-  sheetScroll: { flexGrow: 0 }, // 내용 높이만큼만 (기본은 남는 공간을 다 차지)
+  inSheet: { flexShrink: 1 },
+  sheetScroll: { flexGrow: 0 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: space.xl, height: 32 },
   dots: { flexDirection: "row", gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: color.grey200 },

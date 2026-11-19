@@ -1,4 +1,3 @@
-// 손끝 피드백 (expo-haptics). 네이티브 모듈이 빌드에 없으면 아무것도 안 함
 type Kind = "success" | "error" | "warning" | "light" | "selection";
 
 type HapticsModule = {
