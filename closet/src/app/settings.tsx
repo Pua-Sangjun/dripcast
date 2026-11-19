@@ -1,5 +1,5 @@
 // 설정: 앱 설정(알림)·약관·계정. 마이페이지 오른쪽 위 톱니바퀴로 들어옴 (탭들 위에 쌓임, 밀어서 뒤로)
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import Constants from "expo-constants";
@@ -11,14 +11,19 @@ import { confirm, toast, toastError } from "../lib/feedback";
 import { ALARM_TIMES, DEFAULT_ALARM, alarmLabel, loadAlarm, notificationsAllowed, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
 import { openPrivacy, openTerms } from "../lib/policies";
 import { replayOnboarding } from "../lib/onboarding";
+import { CompareSheet } from "../ui/CompareSheet";
+import { supabase } from "../lib/supabase";
 import { openNotificationSettings } from "../../modules/app-settings/src";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Row, Section, ToggleRow } from "../ui/ListRows";
 import { Choices, ScreenTitle } from "../ui/components";
 import { color, font, space } from "../ui/theme";
+import { colorOf } from "../ui/ItemFacts";
 
 export default function SettingsScreen() {
   const isAdmin = useIsAdmin();
+  const [comparing, setComparing] = useState(false);
+  const [rewarming, setRewarming] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [cutout, setCutout] = useState<CutoutStats | null>(null);
   useEffect(() => {
@@ -34,9 +39,22 @@ export default function SettingsScreen() {
   }, []);
   // 설정 앱에서 알림 권한을 끌 수 있어서, 이 화면이 다시 보이거나 앱이 앞으로 올 때마다 확인
   const [allowed, setAllowed] = useState(true);
+  // 켜려는데 권한이 없어 설정 앱으로 보냈을 때 켜려던 시각. 돌아와서 권한이 생겼으면 그대로 켜 줌 (안 그러면 토글이 꺼진 채로 남음)
+  const wanted = useRef<AlarmTime | null>(null);
   useFocusEffect(useCallback(() => {
-    notificationsAllowed().then(setAllowed);
-    const sub = AppState.addEventListener("change", (s) => s === "active" && notificationsAllowed().then(setAllowed));
+    const check = () => notificationsAllowed().then((ok) => {
+      setAllowed(ok);
+      const want = wanted.current;
+      if (!ok || !want) return;
+      wanted.current = null;
+      setAlarm(want).then((done) => {
+        if (!done) return;
+        setAlarmState(want);
+        toast(`매일 ${alarmLabel(want)}에 알려드릴게요`);
+      }).catch((e) => toastError(messageOf(e)));
+    });
+    check();
+    const sub = AppState.addEventListener("change", (s) => s === "active" && check());
     return () => sub.remove();
   }, []));
   const alarmOn = !!alarm && allowed; // 토글은 "실제로 알림이 오는지" 그대로 (설정에서 꺼져 있으면 꺼짐)
@@ -46,7 +64,13 @@ export default function SettingsScreen() {
         // iOS는 설정에서 끈 알림 권한을 앱이 다시 물어볼 수 없어서, 켜는 곳(설정)으로 한 번 안내
         Alert.alert("알림을 허용해 주세요", "설정에서 dripcast 알림을 켜면 아침마다 오늘 입을 옷을 알려드려요", [
           { text: "취소", style: "cancel" },
-          { text: "설정 열기", onPress: () => openNotificationSettings() }, // dripcast 알림 화면으로 바로
+          {
+            text: "설정 열기",
+            onPress: () => {
+              wanted.current = next; // 설정에서 켜고 돌아오면 이 시각으로 자동으로 켬
+              openNotificationSettings(); // dripcast 알림 화면으로 바로
+            },
+          },
         ]);
         return;
       }
@@ -131,6 +155,21 @@ export default function SettingsScreen() {
         {/* 슈퍼어드민만: 알림 시험, 기기 배경 제거 실측 */}
         {isAdmin && (
           <Section title="개발용">
+            <Row label="추천 비교 (지금 vs 새 방식)" onPress={() => setComparing(true)} />
+            <Row
+              label={rewarming ? "두께·색 다시 판단하는 중…" : "두께·색 다시 판단 (새 기준)"}
+              onPress={async () => {
+                if (rewarming) return;
+                setRewarming(true);
+                const { data, error } = await supabase.functions.invoke<{ total: number; changed: { name: string; from: number; to: number; colorFrom: string; colorTo: string; hex: string | null }[] }>("register-garment", { body: { rewarm: true } });
+                setRewarming(false);
+                if (error || !data) return toastError("다시 매기지 못했어요");
+                Alert.alert(
+                  `${data.total}벌 중 ${data.changed.length}벌 바뀜`,
+                  data.changed.map((c) => `${c.name}: ${c.from === c.to ? "" : `두께 ${c.from}→${c.to} `}색 ${colorOf(c.colorTo, c.hex ?? undefined).label}${c.colorFrom === c.colorTo ? "" : ` (전: ${c.colorFrom})`}`).join("\n") || "바뀐 옷이 없어요",
+                );
+              }}
+            />
             <Row
               label="알림 1분 뒤 시험"
               onPress={async () =>
@@ -146,6 +185,8 @@ export default function SettingsScreen() {
 
         <Text style={[font.caption, { textAlign: "center" }]}>버전 {Constants.expoConfig?.version}</Text>
       </ScrollView>
+
+      <CompareSheet visible={comparing} onClose={() => setComparing(false)} />
 
       <BottomSheet visible={editingAlarm} onClose={() => setEditingAlarm(false)}>
         <View style={s.alarmSheet}>

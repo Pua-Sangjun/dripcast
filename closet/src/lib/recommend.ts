@@ -88,6 +88,27 @@ export async function fetchRecommendation(previousItemIds: string[] = [], { save
   return data!;
 }
 
+export type CompareItem = { id: string; category: string; name: string; imageUrl: string | null };
+export type CompareResult = {
+  weather: { min: number; max: number };
+  v1: { reason: string; items: CompareItem[] } | null;
+  v2: { reason: string; vibe: string; point: string; items: CompareItem[]; others: { vibe: string; point: string; items: CompareItem[] }[] } | null;
+};
+
+/** 슈퍼어드민 전용: 같은 옷장·날씨로 지금 방식(v1)과 새 방식(v2) 추천을 나란히 (기록은 남지 않음) */
+export async function compareRecommendations(): Promise<CompareResult> {
+  const perm = await askContextPermissions();
+  const [coords, events] = await Promise.all([
+    within(3000, getCoords(perm.location), FALLBACK),
+    getTodayEventTitles(perm.calendar).catch(() => []),
+  ]);
+  const { data, error } = await supabase.functions.invoke<CompareResult>("recommend-outfit", {
+    body: { ...coords, events, compare: true },
+  });
+  if (error) throw await toAppError(error);
+  return data!;
+}
+
 /**
  * 아침 알림을 켠 사람만: 서버가 아침에 날씨를 볼 대략적 위치를 프로필에 저장 (소수 둘째 자리 ≈ 1km).
  * 위치를 못 잡아 기본값(서울)이면 저장 안 함. 실패해도 추천에는 영향 없음

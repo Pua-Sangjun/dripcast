@@ -34,7 +34,7 @@ type Item = {
   product_path: string | null;
   cutout_path: string | null;
   has_thumbs: boolean;
-  tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string; material?: string };
+  tags: { name_ko?: string; details?: string[]; pattern?: string; fit?: string; material?: string; hex?: string };
 };
 
 // ---------- 규칙 1: 기온 → 두께 범위 ----------
@@ -138,13 +138,13 @@ function candidatesFor(
 const MAX_CANDIDATES = Number(Deno.env.get("MAX_CANDIDATES")) || 8;
 
 /** 오래 안 입은 옷 우선(안 입어본 옷이 맨 앞), 같은 조건끼리는 섞어서 매번 같은 옷만 나오지 않게 */
-function capCandidates(c: Item[], recentlyWorn: Map<string, number>) {
-  if (c.length <= MAX_CANDIDATES) return c;
+function capCandidates(c: Item[], recentlyWorn: Map<string, number>, max = MAX_CANDIDATES) {
+  if (c.length <= max) return c;
   const daysAgo = (i: Item) => recentlyWorn.get(i.id) ?? Infinity;
   return c
     .map((i) => ({ i, r: Math.random() }))
     .sort((a, b) => daysAgo(b.i) - daysAgo(a.i) || a.r - b.r)
-    .slice(0, MAX_CANDIDATES)
+    .slice(0, max)
     .map(({ i }) => i);
 }
 
@@ -190,7 +190,7 @@ const PICK_SCHEMA = {
 const brief = (i: Item) => ({
   id: i.id,
   name: i.tags.name_ko ?? `${i.color} ${i.type}`,
-  color: i.color,
+  color: i.tags.hex ? `${i.color} (실제 색 ${i.tags.hex})` : i.color, // 같은 브라운도 진하기에 따라 어울리는 조합이 달라서 잰 색을 같이
   type: i.type,
   fit: i.tags.fit,
   material: i.tags.material,
@@ -198,6 +198,73 @@ const brief = (i: Item) => ({
   warmth: i.warmth,
   formality: i.formality,
 });
+
+// ---------- v2 (비교 중): 후보는 같게, "멋있어 보이는가"를 기준으로 3안을 만들고 가장 나은 것 ----------
+const PICK_V2_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    proposals: {
+      type: "ARRAY",
+      description: "분위기가 서로 다른 코디 3개",
+      items: {
+        type: "OBJECT",
+        properties: {
+          vibe: { type: "STRING", description: "분위기 한 단어 (예: 미니멀, 캐주얼, 스트릿, 클래식, 러블리)" },
+          top: { type: "STRING" }, bottom: { type: "STRING" },
+          outer: { type: "STRING", nullable: true }, shoes: { type: "STRING", nullable: true },
+          point: { type: "STRING", description: "이 코디의 포인트 한 줄 (어떤 옷이 주인공이고 무엇과 대비되는지)" },
+        },
+        required: ["vibe", "top", "bottom", "point"],
+      },
+    },
+    best: { type: "INTEGER", description: "가장 멋있어 보이는 코디의 번호 (0부터)" },
+    reason: { type: "STRING", description: "왜 이 코디가 가장 멋있는지 한국어 한 문장 45자 이내 해요체. 사진에서 보이는 구체적 근거로" },
+    whys: { type: "ARRAY", items: { type: "OBJECT", properties: { id: { type: "STRING" }, why: { type: "STRING" } }, required: ["id", "why"] } },
+    tip: { type: "STRING", description: "오늘 꼭 필요한 실용 팁 35자 이내 해요체, 없으면 빈 문자열" },
+  },
+  required: ["proposals", "best", "reason", "tip"],
+};
+
+async function pickV2(input: Parameters<typeof pickWithLLM>[0]) {
+  const who = input.profile?.body_set === "female" ? "여성" : input.profile?.body_set === "male" ? "남성" : "";
+  const prompt = [
+    `너는 패션 감각이 좋은 ${who ? who + " " : ""}스타일리스트야. 이 사람의 옷장 사진을 보고, 오늘 실제로 입고 나갔을 때 "오늘 옷 예쁘다/멋있다" 소리를 들을 코디를 골라.`,
+    "무난하고 안전한 조합은 실패야. 매일 입는 평범한 사람이 따라 입을 수 있는 현실적인 코디이면서, 한 끗 차이로 멋이 나야 해.",
+    ...profileLines(input.profile, input.learnedFit),
+    `날씨: 최저 ${input.weather.min}도, 최고 ${input.weather.max}도, 강수확률 ${input.weather.pop}%${input.weather.rain ? ", 비 예보" : ""}. 계절감이 맞아야 해 (추운 날 가을용 얇은 아우터는 안 됨).`,
+    `일정: ${input.events.length ? input.events.join(", ") : "특별한 일정 없음"} (${input.formalityLabel})`,
+    input.needOuter ? "아침이 쌀쌀해서 아우터는 꼭 넣어." : "",
+    "먼저 분위기가 서로 다른 코디 3개를 만들고(proposals), 그중 가장 멋있어 보이는 하나를 best로 골라.",
+    "좋은 코디의 기준:",
+    "- 분위기 하나로 통일 (미니멀·캐주얼·스트릿·클래식 등). 섞이면 어색해",
+    "- 주인공 아이템 하나 + 나머지는 받쳐주기. 다 튀거나 다 밋밋하면 안 돼",
+    "- 색: 톤온톤 또는 무채색 + 포인트 색 하나. 상하의 명도 대비가 있으면 좋아",
+    "- 실루엣: 상의가 크면 하의는 슬림하게, 하의가 넓으면 상의는 짧거나 핏되게",
+    "- 신발까지 분위기에 맞게 (정장 코트에 러닝화 같은 건 피하기, 의도한 믹스매치면 OK)",
+    input.avoidCombo.length ? `방금 보여준 조합(${input.avoidCombo.join(", ")})과는 최소 2개 이상 다르게.` : "",
+    "이유는 '깔끔해요·단정해요' 같은 뻔한 말 말고 사진에서 보이는 근거(색 대비, 소재, 기장, 실루엣)로.",
+    "반드시 아래 후보의 id 중에서만 골라.",
+    "",
+    "후보 (각 줄 다음 이미지가 그 옷 사진):",
+  ].filter(Boolean).join("\n");
+
+  const parts: unknown[] = [{ text: prompt }];
+  const all = Object.entries(input.cands).flatMap(([cat, list]) => list.map((i) => ({ cat, i })));
+  const photos = await Promise.all(all.map(({ i }) => thumbB64(i).catch(() => null)));
+  all.forEach(({ cat, i }, n) => {
+    parts.push({ text: `[${cat}] ${JSON.stringify(brief(i))}` });
+    if (photos[n]) parts.push({ inline_data: { mime_type: photos[n]!.mime, data: photos[n]!.data } });
+  });
+  const r = await gemini(parts, PICK_V2_SCHEMA, 0.9, input.userId, "pick_v2") as {
+    proposals: { vibe: string; top: string; bottom: string; outer?: string | null; shoes?: string | null; point: string }[];
+    best: number; reason: string; whys?: { id: string; why: string }[]; tip: string;
+  };
+  const best = r.proposals[r.best] ?? r.proposals[0];
+  return { ...best, reason: r.reason, whys: r.whys, tip: r.tip, proposals: r.proposals };
+}
+
+// 비교 모드는 슈퍼어드민만 (앱 개발용 메뉴와 같은 계정)
+const ADMINS = ["9673ab74-d66a-4b77-bfe4-c166d6ca75e9"];
 
 // ---------- 사용자 실루엣·선호 ----------
 type Profile = {
@@ -474,6 +541,37 @@ Deno.serve(async (req) => {
     };
     if (!cands.top.length || !cands.bottom.length) {
       return json({ error: "need_more_items", message: "추천하려면 상의와 하의를 최소 1벌씩 등록해주세요" }, 422);
+    }
+
+    // 비교 모드: 같은 옷장·날씨로 v1(지금)과 v2(새 방식)를 나란히, 기록은 남기지 않음
+    if (body.compare && ADMINS.includes(user.id)) {
+      const base = {
+        userId: user.id, weather, formalityLabel: f.label, events: schedules,
+        avoidCombo: previousItemIds, profile: (profileRes.data as Profile | null) ?? null,
+        learnedFit: learnedFitFrom((acceptedRes.data ?? []).map((o) => o.item_ids as string[]), items),
+        gaps, wardrobeColors: topColors(items),
+      };
+      const [p1, p2] = await Promise.all([
+        pickWithLLM({ ...base, cands, needOuter: w.needOuter && cands.outer.length > 0 }).catch(() => null),
+        // 후보는 A와 같게(기온 엄격): 느슨하게 풀었더니 0~5°에 가을용 레더 자켓이 나옴. 고르는 기준만 v2
+        pickV2({ ...base, cands, needOuter: w.needOuter && cands.outer.length > 0 }).catch((e) => { console.error("v2", e); return null; }),
+      ]);
+      const byId = new Map(items.map((i) => [i.id, i]));
+      const shown = async (ids: (string | null | undefined)[]) => Promise.all(ids.filter((id): id is string => !!id && byId.has(id)).map(async (id) => {
+        const i = byId.get(id)!;
+        const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
+        const { data } = await admin.storage.from("garments").createSignedUrl(path, 60 * 60);
+        return { id, category: i.category, name: i.tags.name_ko ?? i.color, imageUrl: data?.signedUrl ?? null };
+      }));
+      return json({
+        weather,
+        v1: p1 && { reason: p1.reason, items: await shown([p1.outer, p1.top, p1.bottom, p1.shoes]) },
+        v2: p2 && {
+          reason: p2.reason, vibe: p2.vibe, point: p2.point,
+          items: await shown([p2.outer, p2.top, p2.bottom, p2.shoes]),
+          others: await Promise.all(p2.proposals.map(async (o) => ({ vibe: o.vibe, point: o.point, items: await shown([o.outer, o.top, o.bottom, o.shoes]) }))),
+        },
+      });
     }
 
     // LLM 선택 (실패 시 규칙 기반 랜덤)
