@@ -83,7 +83,7 @@ async function apnsToken() {
   const pem = Deno.env.get("APNS_PRIVATE_KEY");
   const teamId = Deno.env.get("APPLE_TEAM_ID");
   if (!keyId || !pem || !teamId) return null;
-  return signES256({ kid: keyId }, { iss: teamId, iat: Math.floor(Date.now() / 1000) }, pem);
+  return await signES256({ kid: keyId }, { iss: teamId, iat: Math.floor(Date.now() / 1000) }, pem);
 }
 
 async function push(u: Due, auth: string, text: { title: string; body: string }) {

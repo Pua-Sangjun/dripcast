@@ -395,7 +395,7 @@ async function gemini(parts: unknown[], schema: unknown, temperature: number, us
   if (!res.ok) throw new Error(`gemini ${res.status}: ${await res.text()}`);
   const json = await res.json();
   await logUsage(admin, { userId, fn: "recommend-outfit", step }, model, json);
-  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  const text = json.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text;
   if (!text) throw new Error("gemini: empty response");
   return JSON.parse(text);
 }
@@ -518,7 +518,7 @@ Deno.serve(async (req) => {
         pickV2({ ...base, cands, needOuter: w.needOuter && cands.outer.length > 0 }).catch((e) => { console.error("v2", e); return null; }),
       ]);
       const byId = new Map(items.map((i) => [i.id, i]));
-      const shown = async (ids: (string | null | undefined)[]) => Promise.all(ids.filter((id): id is string => !!id && byId.has(id)).map(async (id) => {
+      const shown = (ids: (string | null | undefined)[]) => Promise.all(ids.filter((id): id is string => !!id && byId.has(id)).map(async (id) => {
         const i = byId.get(id)!;
         const path = i.display === "product" ? i.cutout_path ?? i.product_path ?? i.original_path : i.original_path;
         const { data } = await admin.storage.from("garments").createSignedUrl(path, 60 * 60);

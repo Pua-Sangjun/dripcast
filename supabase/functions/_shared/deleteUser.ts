@@ -74,5 +74,5 @@ export async function revokeApple(code: string) {
 
 export async function appleClientSecret(p: { teamId: string; keyId: string; clientId: string; pem: string }) {
   const now = Math.floor(Date.now() / 1000);
-  return signES256({ kid: p.keyId }, { iss: p.teamId, iat: now, exp: now + 300, aud: "https://appleid.apple.com", sub: p.clientId }, p.pem);
+  return await signES256({ kid: p.keyId }, { iss: p.teamId, iat: now, exp: now + 300, aud: "https://appleid.apple.com", sub: p.clientId }, p.pem);
 }

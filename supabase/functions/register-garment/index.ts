@@ -1,10 +1,11 @@
-// 시크릿: supabase secrets set GEMINI_API_KEY=...
-
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { decode as decodePng } from "npm:fast-png@6";
 import { checkAiQuota, checkDailyQuota, envLimit } from "../_shared/quota.ts";
 import { decodeBase64, encodeBase64 } from "../_shared/base64.ts";
 import { logUsage } from "../_shared/usage.ts";
+
+type GeminiImage = { data?: string; mimeType?: string; mime_type?: string };
+type GeminiImagePart = { inlineData?: GeminiImage; inline_data?: GeminiImage };
 
 const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
 const TAG_MODEL = Deno.env.get("TAG_MODEL") ?? "gemini-3.5-flash-lite";
@@ -92,7 +93,7 @@ async function tagGarment(imgB64: string, mime: string, userId: string, title?: 
     },
   };
   const json = await callGemini(TAG_MODEL, body, userId, "tag");
-  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  const text = json.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text;
   if (!text) throw new Error("tagging: empty response");
   return JSON.parse(text);
 }
@@ -140,7 +141,7 @@ async function assessWarmth(imgB64: string, mime: string, category: string, name
     ] }],
     generationConfig: { responseMimeType: "application/json", responseSchema: WARMTH_SCHEMA, temperature: 0 },
   }, userId, "warmth");
-  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  const text = json.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text;
   const o = JSON.parse(text);
   // 상품 페이지에 린넨이 30% 이상이면 린넨 옷 (사진으론 면과 구분이 안 돼서 글을 믿음)
   const linen = Number(fabric?.match(/(?:린넨|리넨|linen)\s*(\d{1,3})%/i)?.[1] ?? 0);
@@ -185,7 +186,7 @@ async function generateProductShot(imgB64: string, mime: string, tags: Tags, use
     },
   };
   const json = await callGemini(IMAGE_MODEL, body, userId, "product_shot");
-  const part = json.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData || p.inline_data);
+  const part = json.candidates?.[0]?.content?.parts?.find((p: GeminiImagePart) => p.inlineData || p.inline_data);
   const data = part?.inlineData ?? part?.inline_data;
   if (!data?.data) throw new Error("image: no image returned");
   return { bytes: decodeBase64(data.data), mime: data.mimeType ?? data.mime_type ?? "image/png" };
@@ -280,7 +281,7 @@ async function checkCutouts(imgB64: string, mime: string, a: string, b: string |
     contents: [{ parts }],
     generationConfig: { responseMimeType: "application/json", responseSchema: CHECK_SCHEMA, temperature: 0 },
   }, userId, "check");
-  const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+  const text = json.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text;
   if (!text) throw new Error("check: empty response");
   const r = JSON.parse(text) as { best: "A" | "B" | "none"; problems: string[] };
   const best = r.best === "B" && !b ? "A" : r.best;
@@ -366,7 +367,7 @@ Deno.serve(async (req) => {
           temperature: 0,
         },
       }, user.id, "split_title");
-      const text = json.candidates?.[0]?.content?.parts?.find((p: any) => p.text)?.text;
+      const text = json.candidates?.[0]?.content?.parts?.find((p: { text?: string }) => p.text)?.text;
       const r = JSON.parse(text ?? "{}");
       return json_({ name: String(r.name_ko ?? "").trim(), brand: r.brand ? String(r.brand).trim() : null });
     }
