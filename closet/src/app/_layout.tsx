@@ -6,9 +6,10 @@ import { Stack, router } from "expo-router";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
 import { LoginScreen } from "../ui/Login";
-import { loadProfile, useProfile } from "../lib/profile";
+import { loadProfile } from "../lib/profile";
 import { syncAlarmPermission } from "../lib/morningAlarm";
-import { ProfileSetup } from "../ui/ProfileSetup";
+import { startTourIfNew } from "../lib/onboarding";
+import { TourDim } from "../ui/Onboarding";
 import { SplashOverlay } from "../ui/SplashOverlay";
 import { FeedbackHost } from "../ui/FeedbackHost";
 import { color } from "../ui/theme";
@@ -23,7 +24,6 @@ Notifications.setNotificationHandler({
 
 export default function RootLayout() {
   const [ready, setReady] = useState(false);
-  const profile = useProfile(); // undefined = 확인 중/실패, null = 아직 없음 → 모습 고르기
   const [userId, setUserId] = useState<string | null>(null); // 로그인한 사용자 (익명 세션은 로그인 안 한 것으로 봄)
   const [switching, setSwitching] = useState(false); // 계정이 바뀌어 새 프로필을 불러오는 중
 
@@ -56,6 +56,22 @@ export default function RootLayout() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // 첫 로그인 안내: 로그인하자마자(실루엣은 나중에 입혀볼 때 고름) 옷장이 비어 있으면 옷장 탭에서 시작
+  // 탭 화면이 실제로 그려진 뒤에 시작해야 옷장으로 이동됨 (로그인 직후 프로필을 불러오는 동안엔 화면이 없어 이동이 무시됨)
+  const appShown = ready && !!userId && !switching;
+  useEffect(() => {
+    if (!appShown) return;
+    let alive = true;
+    startTourIfNew()
+      .then((started) => {
+        if (started && alive) requestAnimationFrame(() => router.navigate("/closet"));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [appShown, userId]);
+
   // 앱이 앞으로 올 때마다(설정 앱에서 돌아올 때 포함) 알림 권한을 서버의 아침 알림과 맞춤
   useEffect(() => {
     if (!userId) return;
@@ -77,6 +93,7 @@ export default function RootLayout() {
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {renderContent()}
+      <TourDim />
       <FeedbackHost />
       {showSplash && <SplashOverlay ready={ready} onDone={hideSplash} />}
     </View>
@@ -86,7 +103,6 @@ export default function RootLayout() {
     // 로그인 → (처음이면) 모습 고르기 → 앱
     if (!ready || switching) return <View style={s.center} />;
     if (!userId) return <LoginScreen />;
-    if (profile === null) return <ProfileSetup onDone={() => {}} />;
 
     return (
       // 탭들 위에 설정이 쌓이는 구조 (탭 안의 숨은 화면으로 두면 이동이 첫 화면으로 떨어짐)

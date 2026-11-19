@@ -9,6 +9,8 @@ import { fetchItems, type ClosetItem } from "../../lib/closet";
 import { loadTodayWeather } from "../../lib/recommend";
 import { BottomSheet } from "../../ui/BottomSheet";
 import { Glass, ScreenTitle, Skeleton } from "../../ui/components";
+import { Highlight, TourCard } from "../../ui/Onboarding";
+import { tourNext, useTourStep } from "../../lib/onboarding";
 import { color, font, radius, space } from "../../ui/theme";
 
 const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
@@ -42,6 +44,7 @@ export default function HistoryScreen() {
   const lead = new Date(ym.y, ym.m - 1, 1).getDay(); // 1일의 요일(0=일)만큼 앞을 비움
   const cells = [...Array(lead).fill(0), ...Array.from({ length: lastDay }, (_, i) => i + 1)];
   const today = isThisMonth ? now.getDate() : 0;
+  const step = useTourStep();
 
   return (
     <View style={s.screen}>
@@ -67,6 +70,7 @@ export default function HistoryScreen() {
             return (
               <View key={n} style={s.cell}>
                 {d > 0 && (
+                  <Highlight on={step === 5 && d === today} radius={radius.sm}>
                   <Pressable
                     disabled={!look}
                     onPress={() => look && setOpen(look)}
@@ -81,11 +85,14 @@ export default function HistoryScreen() {
                     ) : null}
                     <Text style={[s.dayNum, d > today && isThisMonth && { color: color.grey400 }]}>{d}</Text>
                   </Pressable>
+                  </Highlight>
                 )}
               </View>
             );
           })}
         </View>
+
+        {step === 5 && <TourCard step={5} onNext={() => { tourNext(); router.navigate("/closet"); }} />}
 
         {!days ? <Skeleton style={{ height: 48, borderRadius: radius.lg }} /> : <MonthSummary days={days} today={today} />}
 

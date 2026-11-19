@@ -10,6 +10,7 @@ import { cutoutStats, type CutoutStats } from "../lib/metrics";
 import { confirm, toast, toastError } from "../lib/feedback";
 import { ALARM_TIMES, DEFAULT_ALARM, alarmLabel, loadAlarm, notificationsAllowed, setAlarm, testAlarmInAMinute, type AlarmTime } from "../lib/morningAlarm";
 import { openPrivacy, openTerms } from "../lib/policies";
+import { replayOnboarding } from "../lib/onboarding";
 import { openNotificationSettings } from "../../modules/app-settings/src";
 import { BottomSheet } from "../ui/BottomSheet";
 import { Row, Section, ToggleRow } from "../ui/ListRows";
@@ -104,6 +105,17 @@ export default function SettingsScreen() {
         <Section title="알림">
           <ToggleRow label="아침 알림" value={alarmOn} onChange={toggleAlarm} />
           {alarmOn && <Row label="알림 시각" value={alarmLabel(alarm!)} onPress={() => setEditingAlarm(true)} />}
+        </Section>
+
+        <Section title="도움말">
+          <Row
+            label="사용법 다시 보기"
+            onPress={async () => {
+              await replayOnboarding();
+              router.back();
+              router.navigate("/closet");
+            }}
+          />
         </Section>
 
         <Section title="약관 및 정책">

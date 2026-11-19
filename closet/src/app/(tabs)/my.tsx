@@ -92,8 +92,8 @@ export default function MyScreen() {
 
   const silhouetteName = profile
     ? SILHOUETTES.find((s) => s.key === profile.silhouette)?.name ?? "잘 모르겠어요"
-    : "-";
-  const fitName = profile ? FITS.find((f) => f.key === profile.fit)?.label : "-";
+    : "고르기";
+  const fitName = profile ? FITS.find((f) => f.key === profile.fit)?.label : "고르기";
 
   return (
     <View style={s.screen}>
@@ -148,8 +148,8 @@ export default function MyScreen() {
 
         {/* 추천에 반영되는 것끼리 한 상자 (고정 일정은 캘린더에 안 적는 일정) */}
         <Section title="추천에 쓰는 정보">
-          <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingStep(1)} />
-          <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingStep(3)} />
+          <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingStep(profile ? 1 : 0)} />
+          <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingStep(profile ? 3 : 0)} />
           <Row label="내 스타일" value={suggesting ? "옷장 살펴보는 중…" : profile?.style || "옷장 보고 정리하기"} onPress={editStyle} />
           {profile?.routines?.map((r, n) => (
             <Row

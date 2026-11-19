@@ -15,6 +15,8 @@ import { confirm, toast, toastError } from "../../lib/feedback";
 import { haptic } from "../../lib/haptics";
 import { askPickPermission } from "../../lib/permissions";
 import { ItemFacts, hasWarmth } from "../../ui/ItemFacts";
+import { AddDemo, Highlight, TourCard } from "../../ui/Onboarding";
+import { shouldShowAddDemo, tourNext, useTourStep } from "../../lib/onboarding";
 import { BottomCTA, Button, Choices, Field, ScreenTitle, Skeleton } from "../../ui/components";
 import { Wardrobe } from "../../ui/Wardrobe";
 import { SeasonalPile, type Viewport } from "../../ui/SeasonalDrift";
@@ -104,6 +106,16 @@ export default function ClosetScreen() {
     setRefreshing(true);
     await reload();
     setRefreshing(false);
+  };
+
+  // 첫 로그인 안내(1·2단계)와, 처음 "앨범에서 선택"·"링크로 추가"를 누를 때의 시연
+  const step = useTourStep();
+  const [demo, setDemo] = useState<"album" | "link" | null>(null);
+  const afterDemo = useRef<(() => void) | null>(null);
+  const withDemo = async (kind: "album" | "link", action: () => void) => {
+    if (!(await shouldShowAddDemo(kind))) return action();
+    afterDemo.current = action;
+    setDemo(kind);
   };
 
   const pick = async (fromCamera: boolean, title?: string) => {
@@ -207,9 +219,11 @@ export default function ClosetScreen() {
         // 링크 추가는 아이콘만 있으면 무엇인지 몰라서 글자 버튼으로. 계절 아이콘은 계절 색 장식(눌리지 않음)
         right={
           <View style={s.titleRight}>
-            <Pressable onPress={addByText} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
-              <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
-            </Pressable>
+            <Highlight on={step === 2} radius={radius.pill}>
+              <Pressable onPress={() => withDemo("link", addByText)} hitSlop={8} style={s.linkBtn} accessibilityRole="button" accessibilityLabel="링크나 상품명으로 추가">
+                <Text style={[font.caption, { color: color.grey800, fontWeight: "600" }]}>링크로 추가</Text>
+              </Pressable>
+            </Highlight>
             <Pressable onPress={nextPreview} disabled={!isAdmin} hitSlop={8} accessibilityLabel={`${theme.label} 옷장`}>
               <SymbolView name={theme.symbol} tintColor={theme.accent} size={26} />
             </Pressable>
@@ -224,6 +238,12 @@ export default function ClosetScreen() {
         scrollEventThrottle={32}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={color.grey400} />}
       >
+        {(step === 1 || step === 2) && (
+          <TourCard
+            step={step}
+            onNext={step === 2 ? () => { tourNext(); router.navigate("/today"); } : undefined}
+          />
+        )}
         {empty && (
           <Text style={[font.body, { color: color.grey600 }]}>
             {"아래 버튼으로 옷을 추가해보세요.\n바닥에 펼치거나 옷걸이에 걸어 찍으면 가장 잘 알아봐요"}
@@ -242,9 +262,24 @@ export default function ClosetScreen() {
       </ScrollView>
 
       <BottomCTA overTabBar>
-        <Button label="앨범에서 선택" variant="secondary" onPress={() => pick(false)} />
-        <Button label="촬영하기" onPress={() => pick(true)} />
+        <Highlight on={step === 2} style={{ flex: 1 }}>
+          <Button label="앨범에서 선택" variant="secondary" onPress={() => withDemo("album", () => pick(false))} style={{ flex: 0 }} />
+        </Highlight>
+        <Highlight on={step === 2} style={{ flex: 1 }}>
+          <Button label="촬영하기" onPress={() => pick(true)} style={{ flex: 0 }} />
+        </Highlight>
       </BottomCTA>
+
+      <AddDemo
+        key={demo ?? "none"} // 열 때마다 처음부터 (끝남 표시 초기화)
+        kind={demo}
+        onDone={() => {
+          setDemo(null);
+          const next = afterDemo.current;
+          afterDemo.current = null;
+          setTimeout(() => next?.(), 400); // 시연 창이 닫힌 뒤 실제 앨범·링크 입력
+        }}
+      />
 
       <ItemSheet
         item={selected}

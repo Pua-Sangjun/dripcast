@@ -13,6 +13,8 @@ import { silhouetteImage, useProfile } from "../../lib/profile";
 import { DressedLook } from "../../ui/DressedLook";
 import { BottomSheet } from "../../ui/BottomSheet";
 import { ProfileSetup } from "../../ui/ProfileSetup";
+import { Highlight, TapDemo, TourCard } from "../../ui/Onboarding";
+import { tourNext, useTourStep } from "../../lib/onboarding";
 import { BottomCTA, Button, Chip, Notice, ScreenTitle, Skeleton } from "../../ui/components";
 import { color, font, radius, space } from "../../ui/theme";
 
@@ -33,8 +35,9 @@ export default function TodayScreen() {
 
   // 실루엣에 입히기 (자동). 실패하면 옷 사진 격자로 대체
   const hasProfile = !!profile;
-  const dress = useCallback((r: Recommendation) => {
-    if (!hasProfile || r.dressed) return;
+  // force = 방금 실루엣을 골라서(프로필이 막 생겨서) 이 함수가 아직 예전 값을 볼 때
+  const dress = useCallback((r: Recommendation, force = false) => {
+    if ((!hasProfile && !force) || r.dressed) return;
     setDressFailed(null);
     dressOutfit(r)
       .then((next) => setRec((cur) => (cur?.outfit.id === next.outfit.id ? next : cur)))
@@ -125,18 +128,29 @@ export default function TodayScreen() {
     fetchNew().finally(() => setInitialLoading(false));
   };
 
+  const step = useTourStep();
   return (
     <View style={s.screen}>
       <ScreenTitle
         subtitle={todayLabel()}
         title="오늘의 추천"
-        right={profile && (
-          // 내 실루엣 — 눌러서 언제든 변경
-          <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={s.me} accessibilityRole="button" accessibilityLabel="내 실루엣 바꾸기">
-            <RNImage source={silhouetteImage(profile.body_set, profile.silhouette)} style={s.meImg} resizeMode="cover" />
+        right={
+          // 내 실루엣 — 눌러서 언제든 변경 (아직 안 골랐으면 빈 사람 모양 → 처음부터 고르기)
+          <Pressable onPress={() => setEditingProfile(true)} hitSlop={8} style={[s.me, !profile && s.meEmpty]} accessibilityRole="button" accessibilityLabel={profile ? "내 실루엣 바꾸기" : "내 실루엣 고르기"}>
+            {profile
+              ? <RNImage source={silhouetteImage(profile.body_set, profile.silhouette)} style={s.meImg} resizeMode="cover" />
+              : <SymbolView name="person.fill" tintColor={color.grey400} size={22} />}
           </Pressable>
-        )}
+        }
       />
+
+      {(step === 3 || step === 4) && (
+        <View style={s.tour}>
+          <TourCard step={step} onNext={step === 4 ? () => { tourNext(); router.navigate("/history"); } : undefined}>
+            {step === 4 && <TapDemo label="이거 입을래요" />}
+          </TourCard>
+        </View>
+      )}
 
       {initialLoading ? (
         <LoadingSkeleton />
@@ -165,6 +179,17 @@ export default function TodayScreen() {
               <>
                 <Text style={[font.body, { fontSize: 17, color: color.text }]}>{rec.outfit.reason}</Text>
                 {profile && !dressFailed && <DressedLook rec={rec} profile={profile} />}
+                {profile === null && (
+                  // 실루엣을 아직 안 골랐으면: 고르면 이 코디를 입혀서 보여줌
+                  <Pressable onPress={() => setEditingProfile(true)} style={s.pickSilhouette} accessibilityRole="button">
+                    <SymbolView name="person.fill" tintColor={color.grey400} size={28} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={font.label}>내 실루엣에 입혀보기</Text>
+                      <Text style={font.caption}>성별과 체형을 고르면 이 코디를 입혀서 보여드려요</Text>
+                    </View>
+                    <SymbolView name="chevron.right" tintColor={color.grey400} size={13} />
+                  </Pressable>
+                )}
                 {!!profile && !!dressFailed && (
                   <Pressable onPress={() => dress(rec)} hitSlop={8} accessibilityRole="button">
                     <Text style={[font.caption, { textAlign: "center" }]}>{dressFailed} · 다시 입혀보기</Text>
@@ -178,7 +203,9 @@ export default function TodayScreen() {
 
           <BottomCTA overTabBar>
             <Button label="다른 거" variant="secondary" onPress={onNext} disabled={busy === "next"} />
-            <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} />
+            <Highlight on={step === 4} style={{ flex: 1 }}>
+              <Button label={worn ? "입었어요 ✓" : "이거 입을래요"} onPress={onWorn} disabled={worn || busy === "next"} style={{ flex: 0 }} />
+            </Highlight>
           </BottomCTA>
         </>
       )}
@@ -187,16 +214,16 @@ export default function TodayScreen() {
         <ProfileSetup
           initial={profile}
           onClose={() => setEditingProfile(false)}
-          startStep={1} // 남녀는 이미 골랐으니 실루엣부터
+          startStep={profile ? 1 : 0} // 이미 골랐으면 실루엣부터, 처음이면 성별부터
           onDone={() => {
             setEditingProfile(false);
-            toast("내 실루엣을 바꿨어요");
+            toast(profile ? "내 실루엣을 바꿨어요" : "내 실루엣에 입혀볼게요");
             ahead.current = null; // 미리 받아둔 건 예전 실루엣으로 입힌 그림
             // 실루엣이 바뀌었으니 새 실루엣으로 다시 입힘
             if (rec) {
               const r = { ...rec, dressed: undefined };
               setRec(r);
-              dress(r);
+              dress(r, true);
             }
           }}
         />
@@ -321,6 +348,7 @@ function OutfitSkeleton() {
 }
 
 const s = StyleSheet.create({
+  tour: { paddingHorizontal: space.xl, paddingBottom: space.md },
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.xl },
   situation: { gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },
@@ -332,6 +360,8 @@ const s = StyleSheet.create({
   img: { width: "100%", height: "100%" },
   buy: { paddingHorizontal: space.lg, paddingVertical: space.xs, borderRadius: radius.md, borderWidth: 1, borderColor: color.grey200 },
   buyRow: { flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm, borderRadius: radius.sm },
+  meEmpty: { alignItems: "center", justifyContent: "center" },
+  pickSilhouette: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50 },
   me: { width: 40, height: 40, borderRadius: 20, backgroundColor: color.silhouetteBg, overflow: "hidden" },
   meImg: { width: 40, height: 85, marginTop: 2 }, // 얼굴·어깨 쪽만 보이게
   noticeAction: { flexDirection: "row", marginTop: space.lg, alignSelf: "stretch" },
