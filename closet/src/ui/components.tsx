@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SymbolView } from "expo-symbols";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { haptic } from "../lib/haptics";
 import { color, font, radius, space } from "./theme";
@@ -45,13 +45,13 @@ export function Button(p: {
 }
 
 /**
- * 화면 하단 고정 버튼 영역. overTabBar = 탭 화면: 리퀴드 글래스 탭 바가 화면 위에 떠 있어서,
- * iOS가 알려주는 아래쪽 안전 영역(탭 바 높이 포함)만큼 올려야 버튼이 안 가려짐 (시트 안에서는 시트가 처리)
+ * 화면 하단 고정 버튼 영역. overTabBar = 탭 화면: 리퀴드 글래스 탭 바가 화면 위에 떠 있어서 그만큼 올려야 버튼이 안 가려짐
+ * (시트 안에서는 시트가 처리)
  */
 export function BottomCTA({ children, overTabBar }: { children: ReactNode; overTabBar?: boolean }) {
-  return overTabBar
-    ? <SafeAreaView edges={["bottom"]} style={s.cta}>{children}</SafeAreaView>
-    : <View style={s.cta}>{children}</View>;
+  const { bottom } = useSafeAreaInsets();
+  // 탭 화면 내용은 탭 바 일부를 피해서 끝나지만 홈 표시줄 높이는 그대로 남음 → 그만큼 + 여유 (실기기 캡처로 맞춤: 버튼과 탭 바 사이 약 12pt)
+  return <View style={[s.cta, overTabBar && { paddingBottom: bottom + space.md }]}>{children}</View>;
 }
 
 const GLASS = isLiquidGlassAvailable(); // iOS 26 이상
