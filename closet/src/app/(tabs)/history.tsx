@@ -62,6 +62,12 @@ export default function HistoryScreen() {
           </Glass>
         }
       />
+      {/* 안내 카드는 스크롤 밖에 고정 (목록 안에 두면 스크롤된 상태에선 화면 밖이라 전체가 덮여 먹통) */}
+      {step === 5 && (
+        <View style={{ paddingHorizontal: space.lg, paddingBottom: space.md }}>
+          <TourCard step={5} onNext={() => { tourNext(); router.navigate("/closet"); }} />
+        </View>
+      )}
       <ScrollView contentContainerStyle={s.content} contentInsetAdjustmentBehavior="automatic">
         <View style={s.grid}>
           {WEEK.map((w) => <Text key={w} style={[font.caption, s.week]}>{w}</Text>)}
@@ -91,8 +97,6 @@ export default function HistoryScreen() {
             );
           })}
         </View>
-
-        {step === 5 && <TourCard step={5} onNext={() => { tourNext(); router.navigate("/closet"); }} />}
 
         {!days ? <Skeleton style={{ height: 48, borderRadius: radius.lg }} /> : <MonthSummary days={days} today={today} />}
 

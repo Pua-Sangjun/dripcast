@@ -1,7 +1,4 @@
-// 온보딩 화면 조각
-// TourCard  = 첫 로그인 안내 카드 (화면 안에 들어감, 1/5 · 건너뛰기 · 다음)
-// Highlight = 안내가 짚는 실제 버튼에 깜빡이는 테두리
-// AddDemo   = 옷 추가 시연 (미니 화면 애니메이션 → 확인했어요)
+
 import { useCallback, useEffect, useId, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { ActivityIndicator, Animated, Easing, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,8 +8,6 @@ import { dimRects } from "../lib/dim";
 import { Button } from "./components";
 import { color, font, radius, space } from "./theme";
 
-// ---------- 첫 로그인 안내 ----------
-/** 밝게 둘 곳: 화면 위치를 재서 딤에 알려줌 (on일 때만, 화면이 바뀐 뒤 다시 잼) */
 function useHole(on: boolean, r: number, pad: number) {
   const id = useId();
   const node = useRef<ComponentRef<typeof View> | null>(null);
@@ -37,20 +32,34 @@ function useHole(on: boolean, r: number, pad: number) {
   return [setNode, on ? measure : undefined] as const;
 }
 
-/** 루트에 하나: 안내 중 밝게 둘 곳만 빼고 화면 전체(탭 바 포함)를 어둡게. 어두운 곳은 눌리지 않음 */
+
 export function TourDim() {
   const step = useTourStep();
   const holes = useTourHoles();
   const { width, height } = useWindowDimensions();
   const list = Object.values(holes);
-  if (!step) return null; // 새 단계의 위치를 재는 동안(구멍 없음)엔 전체를 덮어 둠: 사라졌다 나타나면 반짝여 보임
+  const empty = !!step && list.length === 0;
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    if (!empty) return;
+    const t = setTimeout(() => setStuck(true), 2000);
+    return () => {
+      clearTimeout(t);
+      setStuck(false);
+    };
+  }, [empty]);
+  if (!step) return null;
   const rects = dimRects(list, width, height);
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       {rects.map((r, i) => (
         <View key={i} style={{ position: "absolute", left: r.x, top: r.y, width: r.w, height: r.h, backgroundColor: DIM }} />
       ))}
-      {/* 구멍의 네 모서리를 둥글게: 모서리마다 바깥쪽만 어둡게 칠한 작은 조각 */}
+      {stuck && (
+        <Pressable onPress={tourSkip} style={s.escape} accessibilityRole="button">
+          <Text style={s.cardNextText}>안내 끝내기</Text>
+        </Pressable>
+      )}
       {list.flatMap((h, i) =>
         (h.r ? CORNERS.filter((c) => !insideOther(cornerBox(h, c), list, i)) : []).map((c) => <Corner key={`${i}${c}`} hole={h} corner={c} />))}
     </View>
@@ -73,15 +82,13 @@ function cornerBox(h: Hole, c: (typeof CORNERS)[number]) {
   const r = Math.min(h.r ?? 0, h.w / 2, h.h / 2);
   return { x: c === "tr" || c === "br" ? h.x + h.w - r : h.x, y: c === "bl" || c === "br" ? h.y + h.h - r : h.y, w: r, h: r };
 }
-/** 구멍끼리 겹칠 때(나란한 버튼 둘) 다른 구멍에 걸치는 모서리는 칠하지 않음: 안 그러면 사이에 검은 줄 */
 function insideOther(b: { x: number; y: number; w: number; h: number }, list: Hole[], self: number) {
   return list.some((o, j) => j !== self && b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
 }
 
-/** 구멍 모서리 하나: r×r 칸 안에 큰 테두리 원을 걸쳐, 원 바깥(모서리 쪽)만 어둡게 보이게 */
 function Corner({ hole: h, corner }: { hole: { x: number; y: number; w: number; h: number; r?: number }; corner: (typeof CORNERS)[number] }) {
   const r = Math.min(h.r ?? 0, h.w / 2, h.h / 2);
-  const B = r; // 테두리 두께 (모서리 칸을 다 덮을 만큼)
+  const B = r;
   const right = corner === "tr" || corner === "br";
   const bottomSide = corner === "bl" || corner === "br";
   return (
@@ -105,9 +112,7 @@ function Corner({ hole: h, corner }: { hole: { x: number; y: number; w: number; 
   );
 }
 
-/** 안내 카드. children = 카드 안에 넣을 그림(예: 4단계의 버튼 시연) */
 export function TourCard({ step, onNext, children }: { step: number; onNext?: () => void; children?: ReactNode }) {
-  // 나타나는 움직임 없이 바로: 투명했다 나타나면 아래 흰 바탕이 비쳐 회색으로 반짝임
   const last = step === TOUR_STEPS;
   const [holeRef, measureHole] = useHole(true, radius.lg, 0); // 카드 모양 그대로
   return (
@@ -133,7 +138,6 @@ export function TourCard({ step, onNext, children }: { step: number; onNext?: ()
   );
 }
 
-/** 짚어 주는 실제 버튼: 바깥에 파란 테두리 (on일 때만, 깜빡이면 화면이 반짝여 보여서 고정) */
 export function Highlight({ on, children, style, radius: r = radius.md }: { on: boolean; children: ReactNode; style?: ViewStyle; radius?: number }) {
   const [holeRef, measureHole] = useHole(on, r + 6, 6); // 깜빡이는 테두리까지 보이게 조금 넓게
   return (
@@ -144,7 +148,6 @@ export function Highlight({ on, children, style, radius: r = radius.md }: { on: 
   );
 }
 
-/** 4단계 카드 안: 손가락이 '이거 입을래요'를 톡 (옷이 없어 실제 버튼이 없어도 보여줄 수 있게) */
 export function TapDemo({ label }: { label: string }) {
   const [t] = useState(() => new Animated.Value(0));
   useEffect(() => {
@@ -168,19 +171,17 @@ export function TapDemo({ label }: { label: string }) {
   );
 }
 
-// ---------- 옷 추가 시연 ----------
-// 미니 화면(폭 W) 안의 고정 좌표로 손가락·시트·팝업을 움직임
 const W = 240;
 const H = 420;
 const CELL = 64;
 const GRID_Y = 56;
 const cellX = (i: number) => 12 + i * (CELL + 8);
 const ALBUM_BTN = { x: 64, y: H - 32 };
-const LINK_CHIP = { x: 196, y: 26 };
+const LINK_CHIP = { x: 180, y: 26 };
 const SHEET_TOP = 130;
 const TILE = 66;
 const tilePos = (i: number) => ({ x: 12 + (i % 3) * (TILE + 6), y: SHEET_TOP + 48 + Math.floor(i / 3) * (TILE + 6) });
-const PICK = 4; // 가운데 사진을 고름
+const PICK = 4;
 const SHEET_ADD = { x: 204, y: SHEET_TOP + 22 };
 const POPUP = { x: 16, y: 120, w: W - 32, h: 170 };
 const POPUP_ADD = { x: POPUP.x + POPUP.w * 0.75, y: POPUP.y + POPUP.h - 26 };
@@ -188,12 +189,11 @@ const LINK = "https://shop.com/products/1234";
 
 type Kind = "album" | "link";
 
-/** 처음 "앨범에서 선택"·"링크로 추가"를 누르면: 몇 초짜리 시연 → [확인했어요] (누르면 실제 앨범·링크 입력) */
 export function AddDemo({ kind, onDone }: { kind: Kind | null; onDone: () => void }) {
   const { top, bottom } = useSafeAreaInsets();
   const [round, setRound] = useState(0);
   const [ended, setEnded] = useState(false);
-  const end = useCallback(() => setEnded(true), []); // 매번 새 함수면 시연이 처음부터 다시 돎
+  const end = useCallback(() => setEnded(true), []);
   return (
     <Modal visible={!!kind} animationType="slide" presentationStyle="fullScreen" onRequestClose={onDone}>
       <View style={[s.demoScreen, { paddingTop: top + space.lg, paddingBottom: bottom + space.lg }]}>
@@ -228,7 +228,6 @@ export function AddDemo({ kind, onDone }: { kind: Kind | null; onDone: () => voi
 }
 
 function Phone({ kind, onEnd }: { kind: Kind; onEnd: () => void }) {
-  // phase: 0 옷장 · 1 시트/팝업 열림 · 2 사진 고름(앨범)/링크 다 적힘 · 3 사진 가져오는 중(링크) · 4 옷장에 스켈레톤 · 5 옷걸이에 걸림
   const [phase, setPhase] = useState(0);
   const [typed, setTyped] = useState("");
   const [finger] = useState(() => new Animated.ValueXY({ x: W / 2, y: H + 40 }));
@@ -257,12 +256,11 @@ function Phone({ kind, onEnd }: { kind: Kind; onEnd: () => void }) {
     } else {
       Animated.sequence([Animated.delay(500), go(LINK_CHIP), tap, go(away, 450)]).start();
       at(1400, () => setPhase(1));
-      // 링크가 한 글자씩
       for (let i = 1; i <= LINK.length; i++) at(1700 + i * 38, () => setTyped(LINK.slice(0, i)));
       const typedAt = 1700 + LINK.length * 38;
       at(typedAt + 150, () => Animated.sequence([go(POPUP_ADD, 450), tap, go(away, 400)]).start());
       at(typedAt + 800, () => setPhase(3));
-      at(typedAt + 1900, () => setPhase(2)); // 가져온 사진 보여줌
+      at(typedAt + 1900, () => setPhase(2));
       at(typedAt + 2600, () => setPhase(4));
       at(typedAt + 3900, () => setPhase(5));
       at(typedAt + 4700, onEnd);
@@ -272,7 +270,6 @@ function Phone({ kind, onEnd }: { kind: Kind; onEnd: () => void }) {
 
   return (
     <View style={s.phone}>
-      {/* 미니 옷장 */}
       <Text style={s.miniTitle}>옷장</Text>
       <View style={[s.miniChip, { left: LINK_CHIP.x - 34, top: LINK_CHIP.y - 11 }]}><Text style={s.miniChipText}>링크로 추가</Text></View>
       <View style={[s.rod, { top: GRID_Y + 6 }]} />
@@ -284,12 +281,9 @@ function Phone({ kind, onEnd }: { kind: Kind; onEnd: () => void }) {
         <View style={[s.miniBtn, { backgroundColor: color.primary }]}><Text style={[s.miniBtnText, { color: "#FFFFFF" }]}>촬영하기</Text></View>
       </View>
 
-      {/* 앨범 시트 */}
       {kind === "album" && phase >= 1 && phase < 4 && <AlbumSheet picked={phase >= 2} />}
-      {/* 링크 팝업 */}
       {kind === "link" && phase >= 1 && phase < 4 && <LinkPopup typed={typed} loading={phase === 3} fetched={phase === 2} />}
 
-      {/* 손가락 */}
       <Animated.View pointerEvents="none" style={[s.demoFinger, { transform: [...finger.getTranslateTransform(), { scale: press }] }]}>
         <SymbolView name="hand.point.up.left.fill" tintColor={color.text} size={30} />
       </Animated.View>
@@ -301,12 +295,11 @@ function MiniCell({ i, tint }: { i: number; tint: string }) {
   return (
     <View style={[s.cell, { left: cellX(i), top: GRID_Y }]}>
       <SymbolView name="hanger" tintColor={color.grey400} size={18} />
-      <SymbolView name="tshirt.fill" tintColor={tint} size={34} />
+      <View style={s.onHanger}><SymbolView name="tshirt.fill" tintColor={tint} size={34} /></View>
     </View>
   );
 }
 
-/** 새 옷 칸: 스켈레톤(깜빡임) → 옷이 톡 나타나 걸리며 흔들 */
 function NewCell({ hung }: { hung: boolean }) {
   const [blink] = useState(() => new Animated.Value(0.4));
   const [pop] = useState(() => new Animated.Value(0));
@@ -327,7 +320,7 @@ function NewCell({ hung }: { hung: boolean }) {
       {hung ? (
         <Animated.View style={{ alignItems: "center", transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }, { rotate: pop.interpolate({ inputRange: [0, 0.5, 1], outputRange: ["-8deg", "6deg", "0deg"] }) }] }}>
           <SymbolView name="hanger" tintColor={color.grey400} size={18} />
-          <View style={s.shadowed}><SymbolView name="tshirt.fill" tintColor="#FFFFFF" size={34} /></View>
+          <View style={[s.shadowed, s.onHanger]}><SymbolView name="tshirt.fill" tintColor="#FFFFFF" size={34} /></View>
         </Animated.View>
       ) : (
         <Animated.View style={[s.skeleton, { opacity: blink }]} />
@@ -389,7 +382,6 @@ function LinkPopup({ typed, loading, fetched }: { typed: string; loading: boolea
 }
 
 const s = StyleSheet.create({
-  // 안내 카드
   card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.primary, gap: space.md },
   cardHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   cardCount: { fontSize: 13, fontWeight: "700", color: "rgba(255,255,255,0.6)" },
@@ -398,6 +390,7 @@ const s = StyleSheet.create({
   cardActions: { flexDirection: "row", justifyContent: "flex-end" },
   cardNext: { paddingHorizontal: space.lg, paddingVertical: 10, borderRadius: radius.pill, backgroundColor: "#FFFFFF" },
   cardNextText: { fontSize: 15, fontWeight: "700", color: color.text },
+  escape: { position: "absolute", alignSelf: "center", top: "45%", paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.pill, backgroundColor: "#FFFFFF" },
   ring: { position: "absolute", top: -4, left: -4, right: -4, bottom: -4, borderWidth: 2.5, borderColor: "#0A84FF" },
   tapDemo: { alignItems: "center", paddingTop: space.sm, paddingBottom: space.xl }, // 손가락이 아래 [다음]과 안 겹치게
   fakeBtn: { paddingHorizontal: space.xl, paddingVertical: 12, borderRadius: radius.md, backgroundColor: "#FFFFFF22", borderWidth: 1, borderColor: "#FFFFFF55" },
@@ -413,7 +406,8 @@ const s = StyleSheet.create({
   miniChipText: { fontSize: 10, fontWeight: "600", color: color.grey800 },
   rod: { position: "absolute", left: 6, right: 6, height: 3, borderRadius: 2, backgroundColor: color.grey200 },
   cell: { position: "absolute", width: CELL, height: CELL + 16, alignItems: "center" },
-  skeleton: { marginTop: 14, width: CELL - 8, height: CELL - 8, borderRadius: radius.sm, backgroundColor: color.grey200 },
+  onHanger: { marginTop: -7 }, // 두 아이콘의 위아래 여백이 겹쳐 떠 보여서, 옷이 옷걸이 바에 바로 걸리게
+  skeleton: { marginTop: 8, width: CELL - 8, height: CELL - 8, borderRadius: radius.sm, backgroundColor: color.grey200 },
   shadowed: { shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 1 } },
   miniButtons: { position: "absolute", left: 12, right: 12, bottom: 12, flexDirection: "row", gap: 8 },
   miniBtn: { flex: 1, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
