@@ -146,11 +146,14 @@ export default function MyScreen() {
 
         <TopWornCard stats={stats} />
 
-        {/* 추천에 반영되는 것끼리 한 상자 (고정 일정은 캘린더에 안 적는 일정) */}
-        <Section title="추천에 쓰는 정보">
+        {/* 둘 다 추천에 쓰이지만 성격이 달라서 나눔: 나(체형·취향, 거의 안 바뀜) / 내 일주일(요일마다 다름) */}
+        <Section title="내 체형·취향">
           <Row label="내 실루엣" value={silhouetteName} onPress={() => setEditingStep(profile ? 1 : 0)} />
           <Row label="좋아하는 핏" value={fitName ?? ""} onPress={() => setEditingStep(profile ? 3 : 0)} />
           <Row label="내 스타일" value={suggesting ? "옷장 살펴보는 중…" : profile?.style || "옷장 보고 정리하기"} onPress={editStyle} />
+        </Section>
+
+        <Section title="자주 있는 일정">
           {profile?.routines?.map((r, n) => (
             <Row
               key={n}
@@ -159,7 +162,7 @@ export default function MyScreen() {
               onPress={() => setEditingRoutine(n)}
             />
           ))}
-          <Row label="+ 고정 일정 추가" onPress={() => setEditingRoutine("new")} muted />
+          <Row label="+ 일정 추가" onPress={() => setEditingRoutine("new")} muted />
         </Section>
 
       </ScrollView>
@@ -228,9 +231,10 @@ function TopWornCard({ stats }: { stats: Stats | null }) {
 const s = StyleSheet.create({
   card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: color.grey50, gap: space.lg },
   topRow: { flexDirection: "row", gap: space.sm },
-  topItem: { flex: 1, alignItems: "center", gap: space.xs },
+  // 칸 크기를 개수와 상관없이 고정: flex: 1이면 1벌일 때 한 칸이 줄 전체를 차지해 사진이 엄청 커짐
+  topItem: { width: "31%", alignItems: "center", gap: space.xs }, // 3칸 기준
   unwornHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  unwornImage: { flex: 1, aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
+  unwornImage: { width: "23%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" }, // 4칸 기준
   topImage: { width: "100%", aspectRatio: 1, borderRadius: radius.md, backgroundColor: "#FFFFFF" },
   screen: { flex: 1, backgroundColor: color.bg },
   content: { paddingHorizontal: space.xl, paddingBottom: space.xxl, gap: space.xl },
