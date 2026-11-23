@@ -1,0 +1,16 @@
+{
+  "stack": "expo",
+  "isolation": "worktree",
+  "setup": {
+    "cwd": "closet",
+    "required_paths": [
+      "node_modules/.bin/expo",
+      "node_modules/.bin/tsc"
+    ],
+    "install": ["npm", "ci", "--include=dev"]
+  },
+  "checks": [
+    ["npm", "--prefix", "closet", "run", "lint"],
+    ["closet/node_modules/.bin/tsc", "--noEmit", "-p", "closet/tsconfig.json"]
+  ]
+}
