@@ -15,4 +15,7 @@ supabase/.branches/
 site/.vercel/
 
 # 인수인계 메모는 로컬 전용
-docs/
+docs/*
+
+# Track AI architecture review
+!docs/AI_ARCHITECTURE_REVIEW.md
