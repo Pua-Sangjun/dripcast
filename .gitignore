@@ -13,3 +13,6 @@ supabase/.branches/
 # Vercel 로컬 연결 정보
 .vercel/
 site/.vercel/
+
+# 인수인계 메모는 로컬 전용
+docs/
