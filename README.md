@@ -136,6 +136,13 @@ npx expo start --dev-client                       # 이미 설치된 앱용 개�
 - 배경 제거는 iOS 17 이상 기기에서만, 시뮬레이터는 카메라가 없으니 앨범으로 테스트
 - 추천은 상의·하의가 최소 1벌씩 있어야 동작
 
+## 로컬 검증
+앱을 실행하지 않고 저장소 루트에서 확인. 앱 의존성(`cd closet && npm install`)이 먼저 설치되어 있어야 함.
+```bash
+npm --prefix closet run lint        # expo lint
+npm --prefix closet run typecheck   # tsc --noEmit
+```
+
 ## AI 비용 보기
 Gemini 호출마다 `ai_usage`에 토큰이 쌓임 (`_shared/usage.ts`). 단계별 평균·합계:
 ```sql
