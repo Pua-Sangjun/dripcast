@@ -19,3 +19,5 @@ docs/*
 
 # Track AI architecture review
 !docs/AI_ARCHITECTURE_REVIEW.md
+!docs/ARCHITECTURE.md
+!docs/SETUP.md
